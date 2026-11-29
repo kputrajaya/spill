@@ -107,7 +107,7 @@
 
 .manual-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 25%);
+  grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 22%) auto;
   align-items: center;
   gap: 0.6rem;
   padding: 0.4rem 0.5rem 0.4rem 0.65rem;
@@ -134,6 +134,12 @@
   padding: 0.3rem 0.5rem;
 }
 
+.manual-rest {
+  padding: 0.3rem 0.45rem;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tables                                                              */
 /* ------------------------------------------------------------------ */
@@ -150,14 +156,16 @@
 /* ------------------------------------------------------------------ */
 
 .settle-dialog {
-  width: min(420px, calc(100% - 2rem));
+  width: min(420px, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
   max-height: calc(100% - 2rem);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   box-shadow: 0 18px 50px rgba(17, 17, 17, 0.2);
 }
 
@@ -170,8 +178,8 @@
 }
 
 .settle-dialog.txn-dialog {
-  width: min(640px, calc(100% - 2rem));
-  max-width: calc(100% - 2rem);
+  width: min(640px, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
 }
 
 .dialog-body {

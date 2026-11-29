@@ -365,6 +365,12 @@
                 </label>
                 <input :id="`manual-${person.id}`" class="form-control" type="text" inputmode="decimal"
                   placeholder="0" x-model="form.manual[person.id]" @input="form.error = null" />
+                <button class="btn btn-quiet btn-sm manual-rest" type="button"
+                  title="Absorb the remaining amount"
+                  :aria-label="`Absorb the remaining amount for ${person.name}`"
+                  :disabled="!formCanTakeRemaining" @click="applyRemaining(person.id)">
+                  Absorb
+                </button>
               </div>
             </template>
           </div>

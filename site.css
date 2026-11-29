@@ -17,6 +17,8 @@
   --focus-ring: rgba(17, 17, 17, 0.07);
   --quiet-bg: #efefef;
   --quiet-bg-hover: #e2e2e2;
+  --accent-bg: #f7d24b;
+  --accent-bg-hover: #efc62f;
   --x-hover-bg: var(--ink);
   --x-hover-ink: #ffffff;
   --warn-bg: #fdecea;
@@ -296,13 +298,13 @@ textarea.form-control.list-input {
 }
 
 .btn-accent {
-  background: var(--stack-button);
+  background: var(--accent-bg);
   border: 1px solid transparent;
   color: var(--ink);
 }
 .btn-accent:hover,
 .btn-accent:focus {
-  background: var(--stack-button-hover);
+  background: var(--accent-bg-hover);
   color: var(--ink);
 }
 

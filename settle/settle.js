@@ -1052,7 +1052,7 @@
             manual: Object.fromEntries(
               handoff.map((entry) => [
                 entry.id,
-                entry.amount > 0 ? String(fromMinor(entry.amount)) : '',
+                entry.amount > 0 ? String(fromMinor(entry.amount)) : '0',
               ])
             ),
           };
@@ -1132,7 +1132,7 @@
         startForm(overrides) {
           const staged = overrides?.stagedPeople || [];
           const people = [...this.state.people, ...staged];
-          const manual = Object.fromEntries(people.map((person) => [person.id, '']));
+          const manual = Object.fromEntries(people.map((person) => [person.id, '0']));
           Object.assign(manual, overrides?.manual || {});
 
           this.form = {
@@ -1184,25 +1184,28 @@
 
         setMode(mode) {
           if (!this.form || this.form.mode === mode) return;
-          const previous = this.form.mode;
           this.form.mode = mode;
           this.form.error = null;
-          if (mode === 'manual' && previous !== 'manual') {
-            const hasValues = this.formPayerOptions.some(
-              (person) => String(this.form.manual[person.id] || '').trim() !== ''
-            );
-            if (!hasValues) this.prefillManual(previous);
-          }
         },
 
-        // Carry the visible split into the manual inputs as a starting point.
-        prefillManual(mode) {
-          const preview = this.previewFor(mode);
-          if (!Object.keys(preview).length) return;
-          this.formPayerOptions.forEach((person) => {
-            const cents = preview[person.id] || 0;
-            this.form.manual[person.id] = cents > 0 ? String(fromMinor(cents)) : '';
-          });
+        get formRemainingMinor() {
+          const amount = this.formAmountMinor;
+          const total = this.formManualTotal;
+          if (!Number.isSafeInteger(amount) || amount <= 0) return 0;
+          if (!Number.isSafeInteger(total)) return 0;
+          return amount - total;
+        },
+
+        get formCanTakeRemaining() {
+          return !!this.form && this.form.mode === 'manual' && this.formRemainingMinor > 0;
+        },
+
+        applyRemaining(personId) {
+          if (!this.formCanTakeRemaining) return;
+          const current = this.formManualMinor[personId];
+          const base = Number.isSafeInteger(current) ? current : 0;
+          this.form.manual[personId] = String(fromMinor(base + this.formRemainingMinor));
+          this.form.error = null;
         },
 
         // Staged handoff people live only in the form. Commit them on save,
@@ -1293,9 +1296,9 @@
           const manual = Object.fromEntries(
             this.state.people.map((person) => [
               person.id,
-              transaction.shares[person.id]
+              transaction.mode === 'manual' && transaction.shares[person.id]
                 ? String(fromMinor(transaction.shares[person.id]))
-                : '',
+                : '0',
             ])
           );
 
@@ -1680,7 +1683,7 @@
 
             if (this.formOpen) {
               this.state.people.forEach((person) => {
-                if (!(person.id in this.form.manual)) this.form.manual[person.id] = '';
+                if (!(person.id in this.form.manual)) this.form.manual[person.id] = '0';
               });
             }
 
