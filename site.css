@@ -56,7 +56,7 @@ body {
   overflow-x: hidden;
   overflow-x: clip;
   overscroll-behavior-x: none;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pan-y;
 }
 
 body {
@@ -507,6 +507,11 @@ textarea.form-control.list-input {
   body::-webkit-scrollbar {
     width: 0;
     height: 0;
+  }
+  .form-control,
+  .form-select {
+    /* Prevent mobile browser zoom on focus. */
+    font-size: 16px;
   }
   .page {
     padding-top: 0.8rem;

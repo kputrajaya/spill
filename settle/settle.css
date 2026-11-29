@@ -130,6 +130,7 @@
 
 .manual-name {
   display: flex;
+  grid-column: 1;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.35rem;
@@ -139,17 +140,19 @@
   color: var(--ink-soft);
 }
 
-.manual-row .form-control {
-  font-size: 0.8rem;
-  padding: 0.3rem 0.5rem;
-}
-
 .manual-action {
+  grid-column: 2;
   min-width: 3.6rem;
   padding: 0.3rem 0.45rem;
   font-size: 0.68rem;
   text-align: center;
   white-space: nowrap;
+}
+
+.manual-row .form-control {
+  grid-column: 3;
+  font-size: 0.8rem;
+  padding: 0.3rem 0.5rem;
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,8 +176,9 @@
   left: 50%;
   right: auto;
   bottom: auto;
-  width: calc(100vw - 2rem);
+  width: calc(100% - 2rem);
   max-width: 420px;
+  max-width: min(420px, calc(100% - 2rem));
   min-width: 0;
   max-height: calc(100% - 2rem);
   max-height: calc(100dvh - 2rem);
@@ -199,8 +203,9 @@
 }
 
 .settle-dialog.txn-dialog {
-  width: calc(100vw - 2rem);
+  width: calc(100% - 2rem);
   max-width: 640px;
+  max-width: min(640px, calc(100% - 2rem));
 }
 
 .dialog-body {
