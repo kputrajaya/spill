@@ -314,7 +314,8 @@
           <label class="field-label" for="txnAmount">Amount</label>
           <input id="txnAmount" x-ref="amountInput" class="form-control" type="text" inputmode="decimal"
             autocomplete="off" placeholder="100000" x-model="form.amount" @input="form.error = null"
-            x-init="form.id === null && !form.syncPending && $el.focus()" :aria-invalid="!!form.error" />
+            x-init="form.id === null && !form.syncPending && window.matchMedia('(pointer: fine)').matches && $el.focus()"
+            :aria-invalid="!!form.error" />
           <p class="help help-warn mt-2 mb-0" x-show="form.amount && !(formAmountMinor > 0)" role="alert">
             Enter a valid amount.
           </p>
@@ -363,14 +364,14 @@
                   <span x-text="person.name"></span>
                   <span class="split-note" x-show="person.id === form.payerId">(own share)</span>
                 </label>
+                <button class="btn btn-quiet btn-sm manual-action" type="button"
+                  x-show="manualAction(person.id)"
+                  :title="manualAction(person.id) === 'clear' ? 'Clear this share' : 'Fill with the remaining amount'"
+                  :aria-label="manualAction(person.id) === 'clear' ? `Clear ${person.name}'s share` : `Fill ${person.name}'s share with the remaining amount`"
+                  @click="manualAction(person.id) === 'clear' ? clearManual(person.id) : fillRemaining(person.id)"
+                  x-text="manualAction(person.id) === 'clear' ? 'Clear' : 'Fill'"></button>
                 <input :id="`manual-${person.id}`" class="form-control" type="text" inputmode="decimal"
                   placeholder="0" x-model="form.manual[person.id]" @input="form.error = null" />
-                <button class="btn btn-quiet btn-sm manual-rest" type="button"
-                  title="Absorb the remaining amount"
-                  :aria-label="`Absorb the remaining amount for ${person.name}`"
-                  :disabled="!formCanTakeRemaining" @click="applyRemaining(person.id)">
-                  Absorb
-                </button>
               </div>
             </template>
           </div>

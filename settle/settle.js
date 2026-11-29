@@ -1200,7 +1200,18 @@
           return !!this.form && this.form.mode === 'manual' && this.formRemainingMinor > 0;
         },
 
-        applyRemaining(personId) {
+        manualAction(personId) {
+          const cents = this.formManualMinor[personId];
+          if (Number.isSafeInteger(cents) && cents > 0) return 'clear';
+          return this.formCanTakeRemaining ? 'fill' : '';
+        },
+
+        clearManual(personId) {
+          this.form.manual[personId] = '0';
+          this.form.error = null;
+        },
+
+        fillRemaining(personId) {
           if (!this.formCanTakeRemaining) return;
           const current = this.formManualMinor[personId];
           const base = Number.isSafeInteger(current) ? current : 0;
