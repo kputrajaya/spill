@@ -21,6 +21,7 @@ node server.js
 ```bash
 node tests/site.test.js
 node tests/settle.test.js
+node tests/settle.sync.test.js
 ```
 
 ## Built With

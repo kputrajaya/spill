@@ -3,648 +3,41 @@
     typeof module === 'object' && module.exports
       ? require('../shared.js')
       : window.SpillCore;
+  const Ledger =
+    typeof module === 'object' && module.exports
+      ? require('./ledger.js')
+      : window.SpillLedger;
+  const Sync =
+    typeof module === 'object' && module.exports
+      ? require('./sync.js')
+      : window.SpillSync;
 
   const {
     toMinor,
     fromMinor,
-    distributeUnits,
     formatAmount,
     formatTimestamp,
-    settleBalances,
-    MAX_SETTLE_PEOPLE,
     toast,
     copyToClipboard,
     repairStoredJson,
+    readStorageValue,
+    removeStorageValue,
+    ROUND_STORAGE_KEY,
+    CORRUPT_SUFFIX,
   } = Shared;
-
-  const STORAGE = 'spill:settle';
-  const LEGACY_KEY_STORAGE = 'spill:settle:syncKey';
-  const LEDGER_PREFIX = 'spill:settle:ledger:';
-  const INDEX_STORAGE = 'spill:settle:index';
-  const MAX_LEDGERS = 10;
-  const MAX_PEOPLE = MAX_SETTLE_PEOPLE;
-  const MAX_NAME_LENGTH = 24;
-  const MAX_TRANSACTION_NAME = 40;
-  const DEFAULT_TRANSACTION_NAME = 'Bill';
-  const MODES = ['equal', 'owed', 'manual'];
-
-  /* ------------------------------------------------------------------ */
-  /* Names and ids                                                      */
-  /* ------------------------------------------------------------------ */
-
-  const newId = (prefix) =>
-    `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-
-  const cleanPersonName = (value) =>
-    String(value == null ? '' : value)
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, MAX_NAME_LENGTH);
-
-  const cleanTransactionName = (value) =>
-    String(value == null ? '' : value)
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, MAX_TRANSACTION_NAME);
-
-  const nameKey = (name) => name.toLowerCase();
-
-  // Plain code-unit ordering. localeCompare depends on the browser locale,
-  // which would let two devices disagree about equal revisions.
-  const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-  // IDs are stable; names are compared exactly. Order does not matter.
-  const sameRoster = (a = [], b = []) => {
-    if (a.length !== b.length) return false;
-    const names = new Map(a.map((person) => [person.id, person.name]));
-    return b.every((person) => names.get(person.id) === person.name);
-  };
-
-  const ledgerStorageKey = (key) => `${LEDGER_PREFIX}${key}`;
-
-  // Snapshot copy for branching a ledger. The source and copy diverge from
-  // this point; IDs and amounts are intentionally preserved.
-  const cloneLedgerState = (state, key) => {
-    const clone = JSON.parse(JSON.stringify(state));
-    clone.ledgerKey = key;
-    return clone;
-  };
-
-  // Preserve insertion order. Only trim the oldest entries when an old or
-  // corrupt index exceeds the cap; never reorder for "last used".
-  const normalizeLedgerIndex = (raw = {}) => {
-    const source = raw && typeof raw === 'object' ? raw : {};
-    const seen = new Set();
-    const ledgers = [];
-    const entries = Array.isArray(source.ledgers) ? source.ledgers : [];
-    entries.forEach((entry) => {
-      const key = entry && typeof entry.key === 'string' ? entry.key.slice(0, 100) : '';
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      const updatedAt =
-        Number.isFinite(entry.updatedAt) && entry.updatedAt > 0 ? entry.updatedAt : 0;
-      ledgers.push({ key, updatedAt });
-    });
-
-    const trimmed = ledgers.slice(-MAX_LEDGERS);
-    const active = trimmed.some((entry) => entry.key === source.active)
-      ? source.active
-      : trimmed[0]?.key || '';
-    return { active, ledgers: trimmed };
-  };
-
-  // Six characters normally. Extend only when two local keys share a prefix.
-  const shortLedgerId = (key, keys = []) => {
-    let length = 6;
-    while (
-      length < key.length &&
-      keys.some(
-        (other) =>
-          other !== key && other.slice(0, length) === key.slice(0, length)
-      )
-    ) {
-      length += 1;
-    }
-    return key.slice(0, length);
-  };
-
-  // Stable fallback id for old records without one. A random id here would be
-  // regenerated on every device and keep the ledger republishing forever.
-  const hashText = (text) => {
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index++) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Shares                                                             */
-  /* ------------------------------------------------------------------ */
-
-  // Spread a minor-unit amount across ids using largest-remainder allocation.
-  const splitEvenly = (amountMinor, ids = []) => {
-    if (!Number.isSafeInteger(amountMinor) || amountMinor < 0 || !ids.length) return null;
-    const units = distributeUnits(amountMinor, ids.map(() => 1));
-    return Object.fromEntries(ids.map((id, index) => [id, units[index]]));
-  };
-
-  // Zero-value shares are omitted from stored/synced transactions.
-  const compactShares = (shares) =>
-    Object.fromEntries(
-      Object.entries(shares).filter(
-        ([, amount]) => Number.isSafeInteger(amount) && amount > 0
-      )
-    );
-
-  // `manual` is a map of person id to integer minor units.
-  const buildShares = ({ mode = 'equal', amount, payerId, people = [], manual = {} } = {}) => {
-    const ids = people.map((person) => (typeof person === 'string' ? person : person.id)).filter(Boolean);
-
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      return { shares: null, error: 'Enter a valid amount.' };
-    }
-    if (ids.length < 2) {
-      return { shares: null, error: 'Add at least two people.' };
-    }
-    if (!ids.includes(payerId)) {
-      return { shares: null, error: 'Select who paid.' };
-    }
-
-    if (mode === 'owed') {
-      const others = ids.filter((id) => id !== payerId);
-      const split = splitEvenly(amount, others);
-      const shares = Object.fromEntries(ids.map((id) => [id, 0]));
-      others.forEach((id) => {
-        shares[id] = split[id];
-      });
-      return { shares: compactShares(shares), error: null };
-    }
-
-    if (mode === 'manual') {
-      const shares = {};
-      let total = 0;
-      ids.forEach((id) => {
-        const value = manual[id] === undefined || manual[id] === '' ? 0 : manual[id];
-        shares[id] = Number.isSafeInteger(value) && value >= 0 ? value : NaN;
-        total += shares[id];
-      });
-      if (Object.values(shares).some((value) => !Number.isSafeInteger(value) || value < 0)) {
-        return { shares: null, error: 'Enter valid amounts.' };
-      }
-      if (total !== amount) {
-        return { shares: null, error: 'Shares must add up to the total.' };
-      }
-      return { shares: compactShares(shares), error: null };
-    }
-
-    return { shares: compactShares(splitEvenly(amount, ids)), error: null };
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Ledger                                                             */
-  /* ------------------------------------------------------------------ */
-
-  const computeLedger = (people = [], transactions = []) => {
-    const ids = people.map((person) => person.id);
-    const paid = Object.fromEntries(ids.map((id) => [id, 0]));
-    const spent = Object.fromEntries(ids.map((id) => [id, 0]));
-
-    transactions.forEach((transaction) => {
-      if (!Object.prototype.hasOwnProperty.call(paid, transaction.payerId)) return;
-
-      const amount = Number(transaction.amount);
-      if (!Number.isSafeInteger(amount) || amount <= 0) return;
-      paid[transaction.payerId] += amount;
-
-      Object.entries(transaction.shares || {}).forEach(([id, value]) => {
-        if (!Object.prototype.hasOwnProperty.call(spent, id)) return;
-
-        const cents = Number(value);
-        if (!Number.isSafeInteger(cents) || cents <= 0) return;
-        spent[id] += cents;
-      });
-    });
-
-    const balances = Object.fromEntries(
-      ids.map((id) => [id, paid[id] - spent[id]])
-    );
-    return { paid, spent, balances };
-  };
-
-  const computeTransfers = (people = [], transactions = []) => {
-    const ids = people.map((person) => person.id);
-    const { balances } = computeLedger(people, transactions);
-    const values = ids.map((id) => fromMinor(balances[id]));
-    return settleBalances(values).map((transfer) => ({
-      fromId: ids[transfer.from],
-      toId: ids[transfer.to],
-      amount: transfer.amount,
-    }));
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Handoff                                                            */
-  /* ------------------------------------------------------------------ */
-
-  // Handoff links can be double-encoded (for example from file:// or manual
-  // copies), leaving `%7C` after URLSearchParams already decoded once.
-  const decodeHandoffValue = (value) => {
-    const text = String(value == null ? '' : value);
-    if (!text.includes('%')) return text;
-    try {
-      return decodeURIComponent(text);
-    } catch {
-      return text;
-    }
-  };
-
-  // Validate the one-time split bill handoff carried in the query string.
-  const readHandoff = (search) => {
-    const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
-    if (params.get('from') !== 'split') return null;
-
-    const names = decodeHandoffValue(params.get('p')).split('|').map(cleanPersonName);
-    const rawAmounts = decodeHandoffValue(params.get('a')).split('|');
-    const total = Number(params.get('t'));
-
-    if (names.length < 2 || names.length > MAX_PEOPLE) return null;
-    if (names.some((name) => !name)) return null;
-    if (new Set(names.map(nameKey)).size !== names.length) return null;
-    if (rawAmounts.length !== names.length) return null;
-
-    const amounts = rawAmounts.map((raw) => {
-      const value = Number(raw);
-      return Number.isSafeInteger(value) && value >= 0 ? value : NaN;
-    });
-    if (amounts.some((value) => !Number.isSafeInteger(value))) return null;
-    if (!Number.isSafeInteger(total) || total <= 0) return null;
-    if (amounts.reduce((sum, value) => sum + value, 0) !== total) return null;
-    if (!amounts.some((value) => value > 0)) return null;
-
-    return {
-      total,
-      people: names.map((name, index) => ({ name, amount: amounts[index] })),
-    };
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* State                                                              */
-  /* ------------------------------------------------------------------ */
-
-  const createState = () => ({
-    rev: 0,
-    ledgerKey: '',
-    people: [],
-    transactions: [],
-  });
-
-  // Drop malformed stored data instead of letting it break the page.
-  const normalizeState = (raw) => {
-    if (!raw || typeof raw !== 'object') return createState();
-    if (!Array.isArray(raw.people) || !Array.isArray(raw.transactions)) return createState();
-
-    // Missing revs come from older or hand-written data; treat them as
-    // generation 0, or 1 when there is real transaction data to preserve.
-    let rev = Number.isSafeInteger(raw.rev) && raw.rev >= 0 ? raw.rev : 0;
-    const ledgerKey = typeof raw.ledgerKey === 'string' ? raw.ledgerKey.slice(0, 100) : '';
-    const seenIds = new Set();
-    const people = [];
-    raw.people.forEach((person) => {
-      const id = person && typeof person.id === 'string' ? person.id : '';
-      const name = cleanPersonName(person && person.name);
-      if (!id || !name || seenIds.has(id)) return;
-      if (people.some((existing) => nameKey(existing.name) === nameKey(name))) return;
-      seenIds.add(id);
-      people.push({ id, name });
-    });
-    const ids = new Set(people.map((person) => person.id));
-    const transactions = [];
-    const transactionIds = new Set();
-
-    raw.transactions.forEach((transaction) => {
-      if (!transaction || typeof transaction !== 'object') return;
-      if (!ids.has(transaction.payerId)) return;
-
-      const amount = Number(transaction.amount);
-      if (!Number.isSafeInteger(amount) || amount <= 0) return;
-
-      const mode = MODES.includes(transaction.mode) ? transaction.mode : 'equal';
-      const shares = {};
-      Object.entries(transaction.shares || {}).forEach(([id, value]) => {
-        if (!ids.has(id) || !Number.isSafeInteger(value) || value <= 0) return;
-        shares[id] = value;
-      });
-
-      const allTotal = Object.values(shares).reduce((sum, value) => sum + value, 0);
-      const otherTotal = Object.entries(shares)
-        .filter(([id]) => id !== transaction.payerId)
-        .reduce((sum, [, value]) => sum + value, 0);
-      const valid =
-        mode === 'owed'
-          ? otherTotal === amount && (shares[transaction.payerId] || 0) === 0
-          : allTotal === amount;
-      if (!valid) return;
-
-      // Invalid dates fall back to the epoch, not to "now": every client must
-      // normalize the same record to the same bytes or sync never converges.
-      let createdAt = new Date(0);
-      if (transaction.createdAt && !Number.isNaN(Date.parse(transaction.createdAt))) {
-        createdAt = new Date(transaction.createdAt);
-      }
-      const createdAtIso = createdAt.toISOString();
-      const name = cleanTransactionName(transaction.name) || DEFAULT_TRANSACTION_NAME;
-
-      // Keep the first record for a duplicated id instead of minting a random
-      // one, and derive a deterministic id when the stored record has none.
-      const id =
-        typeof transaction.id === 'string' && transaction.id
-          ? transaction.id
-          : `t_${hashText(
-              JSON.stringify([name, transaction.payerId, amount, mode, shares, createdAtIso])
-            )}`;
-      if (transactionIds.has(id)) return;
-      transactionIds.add(id);
-
-      transactions.push({
-        id,
-        name,
-        payerId: transaction.payerId,
-        amount,
-        mode,
-        shares,
-        createdAt: createdAtIso,
-      });
-    });
-
-    if (rev === 0 && transactions.length) rev = 1;
-
-    return { rev, ledgerKey, people, transactions };
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Sync ordering                                                      */
-  /* ------------------------------------------------------------------ */
-
-  // At this edit frequency, equal revisions from independent editors are not
-  // expected. Higher rev wins; equal revs are left alone until the next edit.
-  const compareStates = (a, b) => {
-    const revA = Number.isSafeInteger(a?.rev) ? a.rev : 0;
-    const revB = Number.isSafeInteger(b?.rev) ? b.rev : 0;
-    if (revA === revB) return 0;
-    return revA > revB ? 1 : -1;
-  };
-
-  const bumpRev = (state) => (Number.isSafeInteger(state?.rev) ? state.rev : 0) + 1;
-
-  /* ------------------------------------------------------------------ */
-  /* Sync                                                               */
-  /* ------------------------------------------------------------------ */
-
-  const SYNC_HOST = 'wss://pubsub.h.kvn.pt';
-  const SYNC_APP_KEY = 'spill';
-  const SYNC_KEY_PARAM = 'k';
-  const SYNC_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  // The SDK's own timer is disabled; the page publishes explicitly after a
-  // local edit and never before the first snapshot has been read.
-  const PUB_FREQUENCY_MS = 24 * 60 * 60 * 1000;
-  const SYNC_READY_TIMEOUT_MS = 4000;
-
-  const makeSyncKey = () => {
-    const bytes = new Uint8Array(30);
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      crypto.getRandomValues(bytes);
-    } else {
-      for (let index = 0; index < bytes.length; index++) {
-        bytes[index] = Math.floor(Math.random() * 256);
-      }
-    }
-    return Array.from(bytes, (byte) => SYNC_ALPHABET[byte % SYNC_ALPHABET.length]).join('');
-  };
-
-  const readUrlKey = () => {
-    try {
-      return (new URLSearchParams(window.location.search).get(SYNC_KEY_PARAM) || '')
-        .trim()
-        .slice(0, 100);
-    } catch {
-      return '';
-    }
-  };
-
-  const setUrlKey = (key) => {
-    if (!key) return;
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set(SYNC_KEY_PARAM, key);
-      window.history.replaceState(null, '', url);
-    } catch { }
-  };
-
-  const readStorageValue = (key) => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw == null) return { found: false };
-      try {
-        return { found: true, value: JSON.parse(raw) };
-      } catch {
-        return { found: true, corrupt: true, raw };
-      }
-    } catch {
-      return { found: false };
-    }
-  };
-
-  const backupStorageValue = (key, raw) => {
-    try {
-      localStorage.setItem(`${key}:corrupt`, raw);
-    } catch { }
-  };
-
-  const removeStorageValue = (key) => {
-    try {
-      localStorage.removeItem(key);
-    } catch { }
-  };
-
-  const writeLedger = (key, state) => {
-    if (!key) return false;
-    try {
-      localStorage.setItem(ledgerStorageKey(key), JSON.stringify(state));
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const writeIndex = (active, ledgers) => {
-    try {
-      localStorage.setItem(INDEX_STORAGE, JSON.stringify({ active, ledgers }));
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const scanLedgerBuckets = () => {
-    const keys = [];
-    try {
-      for (let index = 0; index < localStorage.length; index++) {
-        const name = localStorage.key(index);
-        if (!name || !name.startsWith(LEDGER_PREFIX)) continue;
-        const key = name.slice(LEDGER_PREFIX.length);
-        if (!key || key.endsWith(':corrupt')) continue;
-        keys.push(key);
-      }
-    } catch { }
-    return keys;
-  };
-
-  // Load the index, rebuild it from buckets, or migrate the old single ledger.
-  const loadIndex = () => {
-    const stored = readStorageValue(INDEX_STORAGE);
-    if (stored.found && !stored.corrupt) {
-      const index = normalizeLedgerIndex(stored.value);
-      if (index.ledgers.length) return { index, repaired: false, migrated: false };
-    }
-
-    let repaired = false;
-    if (stored.corrupt) {
-      backupStorageValue(INDEX_STORAGE, stored.raw);
-      removeStorageValue(INDEX_STORAGE);
-      repaired = true;
-    }
-
-    const bucketKeys = scanLedgerBuckets();
-    if (bucketKeys.length) {
-      let legacyKey = '';
-      try {
-        legacyKey = (localStorage.getItem(LEGACY_KEY_STORAGE) || '').slice(0, 100);
-      } catch { }
-      const index = normalizeLedgerIndex({
-        active: legacyKey,
-        ledgers: bucketKeys.map((key) => ({ key, updatedAt: 0 })),
-      });
-      writeIndex(index.active, index.ledgers);
-      return { index, repaired, migrated: false };
-    }
-
-    const legacy = readStorageValue(STORAGE);
-    if (legacy.found && !legacy.corrupt) {
-      let legacyKey = '';
-      try {
-        legacyKey = (localStorage.getItem(LEGACY_KEY_STORAGE) || '').slice(0, 100);
-      } catch { }
-      const state = normalizeState(legacy.value);
-      const key = (state.ledgerKey || legacyKey || makeSyncKey()).slice(0, 100);
-      state.ledgerKey = key;
-      const index = { active: key, ledgers: [{ key, updatedAt: Date.now() }] };
-      const written = writeLedger(key, state) && writeIndex(index.active, index.ledgers);
-      if (written) {
-        try {
-          localStorage.setItem(
-            'spill:settle:legacy',
-            JSON.stringify({ state: legacy.value, key: legacyKey })
-          );
-        } catch { }
-        removeStorageValue(STORAGE);
-        removeStorageValue(LEGACY_KEY_STORAGE);
-      }
-      return { index, repaired, migrated: true, state };
-    }
-    if (legacy.corrupt) {
-      backupStorageValue(STORAGE, legacy.raw);
-      removeStorageValue(STORAGE);
-      repaired = true;
-    }
-
-    return { index: { active: '', ledgers: [] }, repaired, migrated: false };
-  };
-
-  const loadLedger = (key) => {
-    const stored = readStorageValue(ledgerStorageKey(key));
-    if (stored.corrupt) {
-      backupStorageValue(ledgerStorageKey(key), stored.raw);
-      removeStorageValue(ledgerStorageKey(key));
-      const state = createState();
-      state.ledgerKey = key;
-      return { state, fresh: true, repaired: true };
-    }
-    if (stored.found && stored.value && typeof stored.value === 'object') {
-      const state = normalizeState(stored.value);
-      if (state.ledgerKey && state.ledgerKey !== key) {
-        backupStorageValue(ledgerStorageKey(key), JSON.stringify(stored.value));
-        const fresh = createState();
-        fresh.ledgerKey = key;
-        return { state: fresh, fresh: true, repaired: true };
-      }
-      state.ledgerKey = key;
-      return {
-        state,
-        fresh: state.rev === 0 && state.transactions.length === 0,
-        repaired: false,
-      };
-    }
-
-    const state = createState();
-    state.ledgerKey = key;
-    return { state, fresh: true, repaired: false };
-  };
-
-  // The SDK reads `k` from the URL only. Add it temporarily when needed.
-  const withUrlSyncKey = (key, callback) => {
-    const url = new URL(window.location.href);
-    const existing = url.searchParams.get(SYNC_KEY_PARAM);
-    if (existing) return callback();
-
-    url.searchParams.set(SYNC_KEY_PARAM, key);
-    try {
-      window.history.replaceState(null, '', url);
-    } catch {
-      return callback();
-    }
-
-    try {
-      return callback();
-    } finally {
-      if (existing === null) url.searchParams.delete(SYNC_KEY_PARAM);
-      else url.searchParams.set(SYNC_KEY_PARAM, existing);
-      try {
-        window.history.replaceState(null, '', url);
-      } catch { }
-    }
-  };
-
-  // Localhost needs a local PubSub server: the deployed host rejects local
-  // origins with a 403. Run `node server.js` in the pubsub project for dev.
-  const getSyncHost = () => {
-    const name = window.location.hostname;
-    if (
-      name === 'localhost' ||
-      name === '127.0.0.1' ||
-      name === '0.0.0.0' ||
-      name === '::1' ||
-      name === '[::1]'
-    ) {
-      return 'ws://localhost:8075';
-    }
-    return SYNC_HOST;
-  };
-
-  const createSyncClient = (key, { getData, setData }) => {
-    if (!key || typeof PubSub === 'undefined') return null;
-    return withUrlSyncKey(
-      key,
-      () =>
-        new PubSub({
-          host: getSyncHost(),
-          appKey: SYNC_APP_KEY,
-          subKeyParam: SYNC_KEY_PARAM,
-          getData,
-          setData,
-          pubFrequency: PUB_FREQUENCY_MS,
-        })
-    );
-  };
-
-  const settle = {
-    STORAGE,
-    INDEX_STORAGE,
+  const {
     MAX_LEDGERS,
     MAX_PEOPLE,
-    MODES,
     DEFAULT_TRANSACTION_NAME,
     newId,
     cleanPersonName,
     cleanTransactionName,
     nameKey,
+    compareText,
     sameRoster,
     ledgerStorageKey,
     cloneLedgerState,
-    normalizeLedgerIndex,
     shortLedgerId,
-    splitEvenly,
     buildShares,
     computeLedger,
     computeTransfers,
@@ -655,16 +48,25 @@
     bumpRev,
     loadIndex,
     loadLedger,
-  };
-  if (typeof module === 'object' && module.exports) module.exports = settle;
+    writeLedger,
+    writeIndex,
+  } = Ledger;
+  const {
+    makeSyncKey,
+    readUrlKey,
+    setUrlKey,
+    createSyncClient,
+    SYNC_KEY_PARAM,
+    SYNC_READY_TIMEOUT_MS,
+  } = Sync;
+
   if (typeof document === 'undefined') return;
 
-  const ROUND_STORAGE = 'spill:roundWhole';
   const TRANSACTION_WARNING_THRESHOLD = 300;
   const SETTINGS_CONFLICT = 'People changed elsewhere. Cancel and reopen.';
 
   // Must run before Alpine initializes $persist.
-  if (repairStoredJson(ROUND_STORAGE, (value) => typeof value === 'boolean')) {
+  if (repairStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
     toast.error('Settings were unreadable and reset.');
   }
 
@@ -688,7 +90,7 @@
     Alpine.data('settle', function () {
       return {
         state: createState(),
-        roundWhole: this.$persist(true).as(ROUND_STORAGE),
+        roundWhole: this.$persist(true).as(ROUND_STORAGE_KEY),
         formOpen: false,
         form: null,
         settingsDraft: [],
@@ -877,10 +279,7 @@
           writeIndex(key, this.ledgers);
           setUrlKey(key);
 
-          const ledger =
-            loaded.state && loaded.index.active === key
-              ? { state: loaded.state, fresh: false, repaired: false }
-              : loadLedger(key);
+          const ledger = loadLedger(key);
           this.state = ledger.state;
           this.lastPublishedRev = this.state.rev;
           this.freshJoin = ledger.fresh;
@@ -983,7 +382,14 @@
 
         // Whole-state last-write-wins: higher rev, then canonical content.
         applyRemote(data) {
-          if (!data || typeof data !== 'object') return;
+          // Some channels answer with an explicit null instead of silence;
+          // treat it as a completed read and seed local state.
+          if (data == null) {
+            this.markSyncReady();
+            this.receivedRemote = true;
+            return;
+          }
+          if (typeof data !== 'object') return;
           if (!Array.isArray(data.people) || !Array.isArray(data.transactions)) return;
 
           const next = normalizeState(data);
@@ -992,6 +398,7 @@
           if (this.syncKey) next.ledgerKey = this.syncKey;
           this.receivedRemote = true;
           const order = compareStates(next, this.state);
+          const sameRev = next.rev === this.state.rev;
           // A first-time key seeds only an empty channel; a payload with real
           // data wins over the local seed.
           const adopt =
@@ -999,17 +406,33 @@
             order > 0;
 
           if (adopt) {
-            const dirty = this.state.rev > this.lastPublishedRev;
-            this.state = next;
-            this.lastPublishedRev = next.rev;
+            // A lost equal-revision conflict discards a committed local edit,
+            // so it warns even though that edit was already published.
+            const dirty = sameRev || this.state.rev > this.lastPublishedRev;
+            // Equal-revision conflicts need a new revision so every client
+            // converges on the canonical winner.
+            const adopted = sameRev ? { ...next, rev: bumpRev(next) } : next;
+            this.state = adopted;
+            this.lastPublishedRev = adopted.rev;
+            this.persistLedger();
             if (dirty) {
               toast.error('A newer ledger replaced your edit.');
             }
+            this.freshJoin = false;
+            this.markSyncReady();
+            if (sameRev) this.publish();
+            return;
           }
 
           this.freshJoin = false;
           this.markSyncReady();
-          if (!adopt && order < 0) this.publish();
+          if (order < 0) {
+            if (sameRev) {
+              this.state.rev = bumpRev(this.state);
+              this.persistLedger();
+            }
+            this.publish();
+          }
         },
 
         async copySyncLink(key = this.syncKey) {
@@ -1165,23 +588,6 @@
           if (pendingHandoff) clearHandoffParams();
         },
 
-        previewFor(mode) {
-          if (!this.form) return {};
-          const amount = this.formAmountMinor;
-          const people = this.formPayerOptions.map((person) => person.id);
-          if (!Number.isSafeInteger(amount) || amount <= 0) return {};
-          if (!people.includes(this.form.payerId)) return {};
-
-          const result = buildShares({
-            mode,
-            amount,
-            payerId: this.form.payerId,
-            people,
-            manual: this.formManualMinor,
-          });
-          return result.shares || {};
-        },
-
         setMode(mode) {
           if (!this.form || this.form.mode === mode) return;
           this.form.mode = mode;
@@ -1200,10 +606,19 @@
           return !!this.form && this.form.mode === 'manual' && this.formRemainingMinor > 0;
         },
 
-        manualAction(personId) {
-          const cents = this.formManualMinor[personId];
-          if (Number.isSafeInteger(cents) && cents > 0) return 'clear';
-          return this.formCanTakeRemaining ? 'fill' : '';
+        get manualRows() {
+          const canFill = this.formCanTakeRemaining;
+          const values = this.formManualMinor;
+          return this.formPayerOptions.map((person) => {
+            const cents = values[person.id];
+            const action =
+              Number.isSafeInteger(cents) && cents > 0
+                ? 'clear'
+                : canFill
+                  ? 'fill'
+                  : '';
+            return { person, action };
+          });
         },
 
         clearManual(personId) {
@@ -1552,16 +967,21 @@
           );
 
           if (this.settingsLedgerKey === key) {
-            const mostRecent = this.settingsLedgers
-              .slice()
-              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-            this.settingsLedgerKey = this.settingsLedgers.some(
-              (entry) => entry.key === this.syncKey
-            )
-              ? this.syncKey
-              : mostRecent?.key || '';
+            this.settingsLedgerKey = this.fallbackLedgerKey();
           }
           this.ledgerError = '';
+        },
+
+        // Prefer the ledger that is still open; otherwise the most recently
+        // updated row. Returns '' when the draft is empty.
+        fallbackLedgerKey() {
+          if (this.settingsLedgers.some((ledger) => ledger.key === this.syncKey)) {
+            return this.syncKey;
+          }
+          const mostRecent = this.settingsLedgers
+            .slice()
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+          return mostRecent?.key || '';
         },
 
         navigateToLedger(key) {
@@ -1595,7 +1015,7 @@
             .filter((ledger) => !finalKeys.has(ledger.key))
             .forEach((ledger) => {
               removeStorageValue(ledgerStorageKey(ledger.key));
-              removeStorageValue(`${ledgerStorageKey(ledger.key)}:corrupt`);
+              removeStorageValue(`${ledgerStorageKey(ledger.key)}${CORRUPT_SUFFIX}`);
             });
 
           this.settingsLedgers.forEach((ledger) => {
@@ -1612,14 +1032,7 @@
 
           let target = this.settingsLedgerKey;
           if (!this.settingsLedgers.some((ledger) => ledger.key === target)) {
-            const mostRecent = this.settingsLedgers
-              .slice()
-              .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-            target = this.settingsLedgers.some(
-              (ledger) => ledger.key === this.syncKey
-            )
-              ? this.syncKey
-              : mostRecent.key;
+            target = this.fallbackLedgerKey();
             this.settingsLedgerKey = target;
           }
 

@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light" />
   <title>Settle Bills</title>
@@ -22,7 +22,9 @@
     crossorigin="anonymous"></script>
   <script src="https://kputrajaya.github.io/pubsub/sdk.js" defer></script>
   <script src="../shared.js" defer></script>
-  <script src="settle.js" defer></script>
+  <script src="ledger.js" defer></script>
+  <script src="sync.js" defer></script>
+  <script src="site.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js" defer
     integrity="sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI"
     crossorigin="anonymous"></script>
@@ -358,20 +360,20 @@
 
         <div class="field-block" x-show="form.mode === 'manual'">
           <div class="manual-list">
-            <template x-for="person in formPayerOptions" :key="person.id">
+            <template x-for="row in manualRows" :key="row.person.id">
               <div class="manual-row">
-                <label class="manual-name" :for="`manual-${person.id}`">
-                  <span x-text="person.name"></span>
-                  <span class="split-note" x-show="person.id === form.payerId">(own share)</span>
+                <label class="manual-name" :for="`manual-${row.person.id}`">
+                  <span x-text="row.person.name"></span>
+                  <span class="split-note" x-show="row.person.id === form.payerId">(own share)</span>
                 </label>
                 <button class="btn btn-quiet btn-sm manual-action" type="button"
-                  x-show="manualAction(person.id)"
-                  :title="manualAction(person.id) === 'clear' ? 'Clear this share' : 'Fill with the remaining amount'"
-                  :aria-label="manualAction(person.id) === 'clear' ? `Clear ${person.name}'s share` : `Fill ${person.name}'s share with the remaining amount`"
-                  @click="manualAction(person.id) === 'clear' ? clearManual(person.id) : fillRemaining(person.id)"
-                  x-text="manualAction(person.id) === 'clear' ? 'Clear' : 'Fill'"></button>
-                <input :id="`manual-${person.id}`" class="form-control" type="text" inputmode="decimal"
-                  placeholder="0" x-model="form.manual[person.id]" @input="form.error = null" />
+                  x-show="row.action"
+                  :title="row.action === 'clear' ? 'Clear this share' : 'Fill with the remaining amount'"
+                  :aria-label="row.action === 'clear' ? `Clear ${row.person.name}'s share` : `Fill ${row.person.name}'s share with the remaining amount`"
+                  @click="row.action === 'clear' ? clearManual(row.person.id) : fillRemaining(row.person.id)"
+                  x-text="row.action === 'clear' ? 'Clear' : 'Fill'"></button>
+                <input :id="`manual-${row.person.id}`" class="form-control" type="text" inputmode="decimal"
+                  placeholder="0" x-model="form.manual[row.person.id]" @input="form.error = null" />
               </div>
             </template>
           </div>

@@ -19,6 +19,8 @@
     settleGreedy,
     EXACT_LIMIT,
     MAX_SETTLE_PEOPLE,
+    MAX_NAME_LENGTH,
+    ROUND_STORAGE_KEY,
     toast,
     copyToClipboard,
     repairStoredJson,
@@ -32,12 +34,6 @@
     maxImagePx: 2000,
     jpegQuality: 0.7,
     maxShare: 2,
-    maxNameLength: 24,
-  };
-
-  // The only state that persists is the rounding switch
-  const STORAGE = {
-    roundWhole: 'spill:roundWhole',
   };
 
   const URL_SYNC_DELAY_MS = 250;
@@ -45,15 +41,6 @@
   /* ------------------------------------------------------------------ */
   /* Text                                                              */
   /* ------------------------------------------------------------------ */
-
-  const AMOUNT_TOKEN = /^\d[\d.,]*$/;
-
-  const parseFirstAmount = (raw) => {
-    const text = String(raw == null ? '' : raw).trim();
-    if (!text) return null;
-    const token = text.split(/\s+/).find((part) => AMOUNT_TOKEN.test(part));
-    return token ? parseNumber(token) : NaN;
-  };
 
   const clampShare = (value) => {
     const weight = Math.round(parseNumber(value));
@@ -66,7 +53,7 @@
     String(value || '')
       .toUpperCase()
       .replace(/[^A-Z]/g, '')
-      .slice(0, CONFIG.maxNameLength);
+      .slice(0, MAX_NAME_LENGTH);
 
   const parseNames = (text) => {
     const names = new Set();
@@ -90,7 +77,7 @@
       // Left to right, first standalone amount wins; later numbers
       // (quantities, package sizes, stray totals) are ignored. A token with
       // broken punctuation such as "6x0j00" never matches, so it is skipped.
-      const price = parseFirstAmount(line);
+      const price = parseNumber(line);
       if (!(price > 0)) return null;
 
       items.push({ price });
@@ -117,7 +104,7 @@
     const totalText = total == null ? '' : String(total).trim();
     if (!totalText && !items.length) return { bill: null, error: null };
 
-    const totalValue = totalText ? parseFirstAmount(totalText) : null;
+    const totalValue = totalText ? parseNumber(totalText) : null;
     if (totalValue !== null && !(totalValue > 0)) {
       return { bill: null, error: 'Enter a valid total.' };
     }
@@ -297,7 +284,7 @@
   if (typeof document === 'undefined') return;
 
   // Must run before Alpine initializes $persist.
-  if (repairStoredJson(STORAGE.roundWhole, (value) => typeof value === 'boolean')) {
+  if (repairStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
     toast.error('Settings were unreadable and reset.');
   }
 
@@ -316,7 +303,7 @@
         error: null,
         bill: null,
         scanning: false,
-        roundWhole: this.$persist(true).as(STORAGE.roundWhole),
+        roundWhole: this.$persist(true).as(ROUND_STORAGE_KEY),
 
         // Derived state
         get parsedItems() {

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const settle = require('../settle/settle.js');
+const settle = require('../settle/ledger.js');
 const { MINOR_UNIT, settleBalances } = require('../shared.js');
 
 const {
@@ -18,6 +18,7 @@ const {
   shortLedgerId,
   compareStates,
   bumpRev,
+  MAX_REV,
   loadIndex,
   loadLedger,
 } = settle;
@@ -406,7 +407,7 @@ test('normalizeState derives a stable id for id-less records', () => {
   assert.equal(first.transactions[0].id, second.transactions[0].id);
 });
 
-test('compareStates orders by revision only', () => {
+test('compareStates orders by revision and exact snapshot content', () => {
   const people = [
     { id: 'a', name: 'A' },
     { id: 'b', name: 'B' },
@@ -415,11 +416,27 @@ test('compareStates orders by revision only', () => {
 
   assert.equal(compareStates({ ...base, rev: 2 }, base), 1);
   assert.equal(compareStates(base, { ...base, rev: 2 }), -1);
-  assert.equal(compareStates(base, { ...base, people: [people[1], people[0]] }), 0);
+  assert.equal(compareStates(base, base), 0);
+
+  const reordered = { ...base, people: [people[1], people[0]] };
+  assert.notEqual(compareStates(base, reordered), 0);
+  assert.equal(compareStates(base, reordered), -compareStates(reordered, base));
+
   assert.equal(
     compareStates({ ...base, ledgerKey: 'a' }, { ...base, ledgerKey: 'b' }),
     0
   );
+
+  const changed = {
+    ...base,
+    people: [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'C' },
+    ],
+  };
+  const first = compareStates(base, changed);
+  assert.notEqual(first, 0);
+  assert.equal(first, -compareStates(changed, base));
 
   const emptyDefault = { rev: 0, people, transactions: [] };
   assert.equal(compareStates(emptyDefault, base), -1);
@@ -519,31 +536,6 @@ const withStorage = (fn) => {
   }
 };
 
-test('loadIndex migrates the legacy single ledger', () => {
-  withStorage((store) => {
-    const people = [
-      { id: 'a', name: 'A' },
-      { id: 'b', name: 'B' },
-    ];
-    store.set(
-      'spill:settle',
-      JSON.stringify({ rev: 2, ledgerKey: 'keyA', people, transactions: [] })
-    );
-    store.set('spill:settle:syncKey', 'keyA');
-
-    const { index } = loadIndex();
-    assert.equal(index.active, 'keyA');
-    assert.ok(store.has('spill:settle:ledger:keyA'));
-    assert.equal(store.has('spill:settle'), false);
-    assert.ok(store.has('spill:settle:legacy'));
-
-    const loaded = loadLedger('keyA');
-    assert.equal(loaded.state.rev, 2);
-    assert.equal(loaded.state.ledgerKey, 'keyA');
-    assert.equal(loaded.fresh, false);
-  });
-});
-
 test('loadIndex rebuilds a corrupt index from buckets', () => {
   withStorage((store) => {
     const people = [
@@ -589,6 +581,41 @@ test('cloneLedgerState copies data and changes the key', () => {
 test('bumpRev keeps a monotonic integer', () => {
   assert.equal(bumpRev({ rev: 5 }), 6);
   assert.equal(bumpRev({}), 1);
+});
+
+test('absurd revisions lose to any real generation', () => {
+  const people = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  const real = { rev: 1, people, transactions: [] };
+
+  assert.equal(normalizeState({ ...real, rev: Number.MAX_SAFE_INTEGER }).rev, 0);
+  assert.equal(normalizeState({ ...real, rev: -1 }).rev, 0);
+  assert.equal(compareStates({ ...real, rev: Number.MAX_SAFE_INTEGER }, real), -1);
+  assert.equal(compareStates({ ...real, rev: 999_999_999 }, real), -1);
+  assert.equal(compareStates({ ...real, rev: MAX_REV + 1 }, real), -1);
+  assert.equal(compareStates({ ...real, rev: MAX_REV }, real), 1);
+  assert.equal(bumpRev({ rev: MAX_REV }), 1);
+  assert.equal(bumpRev({ rev: Number.MAX_SAFE_INTEGER }), 1);
+
+  // A corrupt revision does not get promoted to generation 1 just because
+  // the payload carries transactions.
+  const corrupt = normalizeState({
+    rev: Number.MAX_SAFE_INTEGER,
+    people,
+    transactions: [
+      {
+        id: 't1',
+        payerId: 'a',
+        amount: 100,
+        mode: 'manual',
+        shares: { b: 100 },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+  assert.equal(corrupt.rev, 0);
 });
 
 const failures = [];

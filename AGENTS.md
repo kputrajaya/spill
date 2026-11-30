@@ -14,6 +14,7 @@ This is a zero-build project. There is no npm package, bundler, or TypeScript se
 ```bash
 node tests/site.test.js
 node tests/settle.test.js
+node tests/settle.sync.test.js
 ```
 
 Run the static site locally with:
@@ -35,24 +36,29 @@ The deployed site is hosted on Vercel. `vercel.json` configures `api/upload.py` 
 
 - `index.html` — split page markup and Alpine.js bindings: Input card and Result
 - `site.js` — split page logic; imports the shared core, exports the `spill` namespace for Node tests, and returns before DOM setup outside a browser
-- `shared.js` — zero-build shared helpers: shared limits, money parsing/allocation, formatting, timestamps, settlement solver, and browser toast/clipboard utilities. Exposed as `window.SpillCore` in browsers and `module.exports` in Node.
+- `shared.js` — zero-build shared helpers: shared limits and storage keys, guarded localStorage reads/backups, money parsing/allocation, formatting, timestamps, settlement solver, and browser toast/clipboard utilities. Exposed as `window.SpillCore` in browsers and `module.exports` in Node.
 - `settle/index.html` — settle page markup and Alpine.js bindings
-- `settle/settle.js` — pure settle ledger logic plus the Alpine component and sync wiring; exports the `settle` namespace for Node tests and returns before DOM setup outside a browser
+- `settle/ledger.js` — pure/idempotent settle ledger domain: ids, shares, ledger math, handoff, state normalization, per-ledger storage, and sync ordering
+- `settle/sync.js` — PubSub constants, key handling, URL-key fallback, host selection, and sync client creation
+- `settle/site.js` — settle Alpine component and UI orchestration; imports the ledger and sync modules
 - `settle/settle.css` — settle-page components layered on the shared tokens in `site.css`
 - `tests/site.test.js` — Node checks for parsing, splitting, share links, and settlement solver
-- `tests/settle.test.js` — Node checks for split modes, ledger totals, handoff validation, and storage normalization
+- `tests/settle.test.js` — Node checks for split modes, ledger totals, handoff validation, storage normalization, and sync ordering
+- `tests/settle.sync.test.js` — Node checks for snapshot receive, revision conflicts, and stale republishing through the settle component
 - `site.css` — tokens and components, grouped as: tokens, base, layout, fields, buttons, chips/item rows, tables, responsive
 - `api/upload.py` — Vercel Python function that resizes/grayscales an uploaded receipt, sends it to a vision model with a 30-second timeout, and returns extracted JSON. Requires `HOST`; requests fail closed when it is missing and only same-origin browsers are accepted.
 - `requirements.txt` — pinned Python dependencies for receipt scanning
 
-Both pages load Alpine.js, Alpine Persist, and Bootstrap CSS from CDN URLs. The settle page also loads the PubSub SDK. `shared.js` loads before `site.js` and before `settle.js`. Toasts are native app markup/CSS.
+Both pages load Alpine.js, Alpine Persist, and Bootstrap CSS from CDN URLs. The settle page also loads the PubSub SDK. The settle script order is `shared.js`, `ledger.js`, `sync.js`, then `site.js`. Toasts are native app markup/CSS.
 
 ## Organization
 
 - `index.html` — markup and Alpine bindings only; no business logic.
 - `site.js` — section order: Shared core, Settings, Text parsing, Bill calculation, Share helpers, URL state, Exports, Alpine component.
 - `settle/index.html` — balances, settlement, transaction list, add/edit transaction dialog, People and Ledgers dialogs.
-- `settle/settle.js` — section order: Names and ids, Shares, Ledger, Handoff, State, Sync, Alpine component.
+- `settle/ledger.js` — Names and ids, Shares, Ledger, Handoff, State, Sync ordering, Storage.
+- `settle/sync.js` — Sync constants, key/url helpers, host selection, client creation.
+- `settle/site.js` — Shared/Ledger/Sync imports, setup, Alpine component.
 - `shared.js` — Money, Settlement, Formatting, Browser UI helpers.
 - `site.css` — shared design tokens and components.
 - `settle/settle.css` — settle-only layout, split-mode, manual-input, and dialog styles.
@@ -91,7 +97,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Ledger rows keep insertion order. `updatedAt` is used only for the delete-active fallback, never to sort the list.
 - A new ledger generates a 30-char key. Page visits and reloads reuse the active ledger; only the add buttons or the first-ever empty device create a key.
 - Ledger changes in the Ledgers dialog are a draft: `Add new` and `Duplicate selected` append a row. Duplicate clones the selected ledger's people and transactions into the new key; the source stays untouched, so the two ledgers branch from that point. `×` removes a row, and the selected radio opens on `Save`. Deletions remove local buckets and index entries on `Save`; the shared copy remains on the sync server until its cache TTL expires. The People dialog holds the roster draft independently.
-- The old single-ledger `spill:settle` state and `spill:settle:syncKey` are migrated into one bucket/index entry on first load; a copy is kept under `spill:settle:legacy`.
+- Legacy single-ledger storage keys (`spill:settle`, `spill:settle:syncKey`) are ignored; migrations were removed.
 - New ledgers start with no people; add them in the People dialog. At least two people are needed before transactions can be added.
 - Derived: `balanceRows`, `transfers`, `sortedTransactions`, form preview and validation getters.
 - Root `spill:bills` is not read, written, or migrated.
@@ -99,15 +105,15 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 ## Architecture Decisions
 
 - Keep the zero-build architecture. Bootstrap CSS is used for form/layout primitives; Bootstrap JS, Pica, Notyf, and the browser test runner were removed. Toasts use a native `role="status"` stack; the transaction form, People, and Ledgers use native `<dialog>` elements.
-- Guard `$persist` before Alpine boots: `repairStoredJson()` validates `spill:roundWhole`, copies malformed values to `<key>:corrupt`, and removes them so `$persist` falls back to defaults instead of throwing. Ledger state is loaded manually per bucket with the same guarded-read principle; corrupt index/bucket values are backed up under `<key>:corrupt`.
-- Keep a pure core plus stateful Alpine shells. `shared.js`, `site.js`, and `settle/settle.js` export their pure helpers for Node and return before DOM setup when `document` is unavailable. Keep one page script per page rather than splitting sync/UI into extra files.
+- Guard `$persist` before Alpine boots: `repairStoredJson()` validates `spill:roundWhole`, copies malformed values to `<key>:corrupt`, and removes them so `$persist` falls back to defaults instead of throwing. Ledger state is loaded manually per bucket with the same guarded reads (`readStorageValue()`/`backupStorageValue()`); corrupt index/bucket values are backed up under `<key>:corrupt`.
+- Keep a pure core plus stateful Alpine shells. `shared.js`, root `site.js`, `settle/ledger.js`, and `settle/sync.js` export their helpers for Node and browser use; `settle/site.js` is the browser component layer. Keep the load order `shared.js → ledger.js → sync.js → site.js`.
 - Calculate money in integer minor units (`MINOR_DECIMALS = 2`, `MINOR_UNIT = 100`). Use largest-remainder allocation so item shares, transaction shares, and person totals sum exactly to their targets. Do not introduce major-unit float calculations.
 - Accept display-level rounding differences on the split result: independently rounded item-price cells may not sum to the displayed subtotal, and rounded totals may not exactly reconstruct `feePercent`. Per-portion allocation and settlement must stay exact.
 - Settlement first matches exact opposites (`+9` / `-9`), then finds minimum transfers by maximizing zero-sum groups for up to 12 remaining nonzero balances. Larger remainders use the largest-first greedy fallback.
 - Use compact split-page URL params `t`, `i`, `p`, and `a`. Newly generated links must stay compatible; legacy `total`/`items` links are intentionally unsupported.
-- The split → settle handoff is a one-time URL payload, not a POST and not shared storage: `from=split`, `t` (total minor units), `p` (`|`-separated names), `a` (`|`-separated per-person totals, aligned with `p`). The settle page validates it, stages unknown names in the open form (they join the roster only when the prefilled manual transaction is saved; a fresh ledger starts empty, so the bill's names populate the roster at that point; a new name left at zero that is not the payer is dropped on save), opens a prefilled manual transaction, then cleans the query string with `history.replaceState`. The form opens immediately with Save disabled and labelled `Syncing...`; the first sync snapshot (or the 4-second readiness timeout) finalizes the roster and unlocks it, preserving the payer, label, mode, and manual values by person name. Handoffs and the settle roster are capped at 20 people by the shared `MAX_SETTLE_PEOPLE`; the provisional form opens before sync, and the combined-roster check runs after sync, cancelling the handoff with `Too many people (limit: 20).` if adding the bill's new names would exceed it; cancelling the provisional form drops the handoff params so it does not reopen. The split page does not know about ledgers; the settle page resolves the active ledger and appends its key to the URL.
+- The split → settle handoff is a one-time URL payload, not a POST and not shared storage: `from=split`, `t` (total minor units), `p` (`|`-separated names), `a` (`|`-separated per-person totals, aligned with `p`). The settle page validates it, stages unknown names in the open form (they join the roster only when the prefilled manual transaction is saved; a fresh ledger starts empty, so the bill's names populate the roster at that point; a new name left at zero that is not the payer is dropped on save), opens a prefilled manual transaction, then cleans the query string with `history.replaceState`. The form opens immediately with Save disabled and labelled `Syncing...`; the first sync snapshot (or the 5-second readiness timeout) finalizes the roster and unlocks it, preserving the payer, label, mode, and manual values by person name. Handoffs and the settle roster are capped at 20 people by the shared `MAX_SETTLE_PEOPLE`; the provisional form opens before sync, and the combined-roster check runs after sync, cancelling the handoff with `Too many people (limit: 20).` if adding the bill's new names would exceed it; cancelling the provisional form drops the handoff params so it does not reopen. The split page does not know about ledgers; the settle page resolves the active ledger and appends its key to the URL.
 - Optional live sync uses the same PubSub SDK and host as BOTC: `wss://pubsub.h.kvn.pt`, app key `spill`, and the channel key from `?k=`, giving `spill:<k>`. The settle page keeps up to 10 ledgers per device. Each ledger has a generated 30-char key used both as its local bucket (`spill:settle:ledger:<key>`) and its PubSub channel. The index stores the ledger list and active key. On load, a `?k=` key wins; otherwise the active key is used; otherwise a new key is generated. A known key loads its bucket; an unknown key is added when under the cap, otherwise the join is refused and the active ledger loads. The Ledgers dialog lists known ledgers; selecting a radio and pressing `Save` opens that ledger with `?k=`. `Add new` and `Duplicate selected` sit at the bottom; `×` stages a deletion; `Cancel` discards both. A duplicate gets a new key and a snapshot of the selected ledger's people/transactions; duplicating does not revoke the old link. Ledger rows are shown in insertion order, identified by the first 6 chars of their key in uppercase, extended only on collision. Page visits never generate a key; only an add button or first-ever use does. Each row has `Share` left of `×`; it copies that ledger's full-key URL.
-  The active ledger syncs the whole state (`rev`, `ledgerKey`, `people`, `transactions`) as a full snapshot using whole-state last-write-wins. Incoming snapshots are validated and normalized, then compared by `rev`: higher wins, equal revs are left alone until the next edit. The SDK's own publish timer is disabled (`pubFrequency`); publishing is explicit and starts only after the first snapshot or a 4-second readiness timeout, with the split handoff applied after that read. Every local edit bumps `rev` and publishes, and ignoring an older snapshot republishes once so a stale server cache repairs while a client is online. Remote snapshots from another `ledgerKey` are ignored. Local-only tabs are not cross-synced. A legacy single ledger is migrated into one bucket/index entry on first load. The SDK needs `k` in the URL, so a temporary insert remains as a fallback during initialization. Keys are shared secrets, not authentication. On `localhost`, `127.0.0.1`, or `0.0.0.0` the page connects to `ws://localhost:8075` instead, because the deployed host rejects local origins with a 403; run the PubSub project's `node server.js` for local sync.
+  The active ledger syncs the whole state (`rev`, `ledgerKey`, `people`, `transactions`) as a full snapshot. Incoming snapshots are validated and normalized; higher `rev` wins, while equal revisions compare the exact stored snapshot, including array order, so even a reordered roster converges. A conflict winner gets a bumped `rev` and is republished. Revisions above `MAX_REV` (1,000,000) are treated as generation 0, so a `MAX_SAFE_INTEGER` (or 999,999,999) counter loses to rev 1. The SDK's own publish timer is disabled (`pubFrequency`); its sub poll is 60 seconds (`subFrequency`), which only resyncs a missed broadcast. Publishing is explicit and starts only after the first snapshot or a 5-second readiness timeout, with the split handoff applied after that read. Committed edits (save, delete, rename, or settlement) bump `rev` and publish; form drafts stay local. If local is newer than an incoming snapshot, local republishes it. The server cache TTL (24 hours by default) resets only on publish, not on reads, so an untouched ledger eventually expires from the server even while a tab stays open. Remote snapshots from another `ledgerKey` are ignored. The SDK needs `k` in the URL, so a temporary insert remains as a fallback during initialization. Keys are shared secrets, not authentication. On `localhost`, `127.0.0.1`, or `0.0.0.0` the page connects to `ws://localhost:8075` instead, because the deployed host rejects local origins with a 403; run the PubSub project's `node server.js` for local sync.
 - `parseNumber()` takes the first amount-looking whitespace-separated token, so `6 000` reads as `6` while `Rp 73.150` reads as `73150`. Item lines and the total use the same rule.
 - Transaction split modes:
   - `equal` (`To everyone`) — the amount is shared by every participant, payer included. The payer's own share is attributed but is never a debt.
@@ -116,7 +122,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Balances: `paid` is the sum of transaction amounts a person paid; `spent` is the sum of their own shares across all transactions; `balance = paid - spent`. The payer's own share cancels out, so this matches the earlier credit/debt math.
 - Participant names are free text (trimmed, collapsed spaces, max 24 chars, case-insensitive uniqueness, display case preserved). Transactions store participant IDs so renames cascade. A participant referenced as a payer or with a non-zero share cannot be removed.
 - Older root data under `spill:bills` is deliberately left untouched and unreachable after the settlement move. No migration.
-- Tests cover pure parsing, splitting, rounding, share links, settlement, split modes, ledger math, handoff validation, storage normalization, revision preservation, sync ordering, legacy migration, index normalization, and short ledger IDs. Browser/Alpine behavior still requires manual verification.
+- Tests cover pure parsing, splitting, rounding, share links, settlement, split modes, ledger math, handoff validation, storage normalization, revision preservation, sync ordering, index normalization, and short ledger IDs. Browser/Alpine behavior still requires manual verification.
 
 ## Core Behavior
 
@@ -151,19 +157,19 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - `Ledgers` opens a native dialog. It explains that each ledger has its own people and transactions, and that `Share` opens it across devices while duplicate branches off. Rows list known ledgers in insertion order: a radio for the active ledger, its uppercase 6-char ID, `(N transactions)`, `Share`, and `×`. `Add new` and `Duplicate selected` sit at the bottom. A duplicate is a snapshot branch of the selected radio, including an unsaved draft row: same people and transactions under a new key, with the source unchanged; each row's `(N transactions)` matches that ledger's stored or draft data. Up to 10 ledgers per device; either add button and unknown joins are blocked at the cap. Ledger changes are applied by `Save`; `Cancel` discards them. `Save` opens the selected ledger (reload with its key) and deletes removed ledgers locally; if the active ledger was removed and none is selected, the most recently used remaining one opens, or a new ledger is created. The remote copy of a deleted ledger remains until its cache TTL. `Share` copies that row's full-key URL and shows a toast inside the dialog.
 - Balances show `No settlement needed.` when every balance is zero.
 - `People` and `Ledgers` sit in the Balances header. The full key stays in the URL; the Ledgers dialog shows only uppercase 6-char IDs. Anyone with a ledger link can read or change that ledger; changes sync as full-state snapshots, with the higher `rev` winning.
-- Persisted state is limited to `spill:settle:index`, `spill:settle:ledger:<key>` per known ledger, the legacy migration keys, and the shared `spill:roundWhole` display setting. No other split-page state is shared.
+- Persisted state is limited to `spill:settle:index`, `spill:settle:ledger:<key>` per known ledger, and the shared `spill:roundWhole` display setting. No other split-page state is shared.
 
 ## Change Guidelines
 
 - Keep the zero-build architecture and existing CDN dependencies unless a change genuinely requires new tooling. Do not reintroduce Bootstrap JS or Pica.
 - Keep all user-visible calculations consistent with `shared.js`: `parseNumber()`, `toMinor()`/`fromMinor()`, `distributeUnits()`, and `formatAmount()`. Do not add money calculations in floating-point major units.
-- Keep shared money and settlement logic in `shared.js`; do not fork it into `settle.js`.
+- Keep shared money and settlement logic in `shared.js`; do not fork it into a page script.
 - Keep `MAX_SETTLE_PEOPLE` in `shared.js`; both pages enforce the same 20-person limit.
 - Preserve newly generated share links when changing input or URL state handling. Legacy `total`/`items` links are intentionally unsupported.
 - Preserve the `from=split&t=…&p=…&a=…` handoff contract and validate it as untrusted input.
 - Publish only the persisted settle state through PubSub; never sync form drafts or People/Ledgers dialog drafts. Validate and normalize remote snapshots before comparing them by `rev`, and never publish before the first snapshot has been read. Treat sync keys as shared secrets, not authentication.
 - Treat transaction IDs and participant IDs as stable. Rename display names only; never key stored transactions by name.
-- Bump the settle ledger `rev` on every user mutation and only there. Never bump it on receive, normalization, or render, or the LWW merge will loop.
+- Bump the settle ledger `rev` on every committed user mutation and on an equal-revision conflict winner. Never bump it on normal receive, normalization, or render, or the LWW merge will loop. Treat revisions above `MAX_REV` as generation 0; do not let a corrupt or hostile counter win forever.
 - Keep ledger storage keyed by the full sync key in `spill:settle:ledger:<key>`. Never store more than one ledger in a bucket or use the active key as the only copy. Enforce the 10-ledger cap on `Add new` / `Duplicate selected` and unknown joins.
 - Show only the first 6 chars in the UI. Use the full key for storage, URLs, and PubSub; extend the display prefix only on collision.
 - Keep cheap derivations as getters and expensive values (`bill`) cached; do not reintroduce parallel mutable state.
@@ -176,11 +182,12 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 
 ## Verification
 
-For calculation or settlement changes, run both suites:
+For calculation or settlement changes, run all suites:
 
 ```bash
 node tests/site.test.js
 node tests/settle.test.js
+node tests/settle.sync.test.js
 ```
 
 For frontend changes, open both pages and check bill calculation, empty states, URL state restoration, copy actions, rounding, the Result `Send to Settle` handoff, add/edit/delete transactions, all split modes, People rename/remove guards, persistence after reload, and settlement copying. For sync changes, open two tabs with the same `?k=` link and check that adding, editing, deleting, and renaming propagate both ways, while a tab without `k` stays local. Both pages must stay free of horizontal overflow at mobile widths (test ~390 px); the split price field grows vertically with its content and scrolls sideways instead of wrapping.

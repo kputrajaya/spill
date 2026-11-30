@@ -99,6 +99,8 @@
   // ceiling after exact opposites are removed.
   const EXACT_LIMIT = 12;
   const MAX_SETTLE_PEOPLE = 20;
+  const MAX_NAME_LENGTH = 24;
+  const ROUND_STORAGE_KEY = 'spill:roundWhole';
 
   const toEntries = (balances) =>
     balances
@@ -228,39 +230,64 @@
   };
 
   /* ------------------------------------------------------------------ */
-  /* Browser UI helpers                                                 */
+  /* Storage                                                            */
   /* ------------------------------------------------------------------ */
+
+  // Guarded localStorage access shared by both pages. Corrupt values are
+  // copied under `<key>:corrupt` instead of being silently overwritten.
+  const CORRUPT_SUFFIX = ':corrupt';
+
+  const readStorageValue = (key) => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw == null) return { found: false };
+      try {
+        return { found: true, value: JSON.parse(raw), raw };
+      } catch {
+        return { found: true, corrupt: true, raw };
+      }
+    } catch {
+      return { found: false };
+    }
+  };
+
+  const backupStorageValue = (key, raw) => {
+    try {
+      localStorage.setItem(`${key}${CORRUPT_SUFFIX}`, raw);
+    } catch { }
+  };
+
+  const removeStorageValue = (key) => {
+    try {
+      localStorage.removeItem(key);
+    } catch { }
+  };
 
   // Alpine $persist parses storage before init and has no error handling.
   // Validate the two persisted values before Alpine starts, keep a copy of a
   // corrupt value, and remove it so $persist falls back to its default.
   const repairStoredJson = (key, isValid) => {
-    if (typeof localStorage === 'undefined') return false;
+    const stored = readStorageValue(key);
+    if (!stored.found) return false;
 
-    let raw;
-    try {
-      raw = localStorage.getItem(key);
-    } catch {
-      return false;
+    if (!stored.corrupt) {
+      try {
+        if (isValid(stored.value)) return false;
+      } catch { }
     }
-    if (raw == null) return false;
-
-    try {
-      if (isValid(JSON.parse(raw))) return false;
-    } catch { }
 
     // Backup and removal are separate: a full quota must not stop the key
     // from being cleared before $persist reads it.
-    try {
-      localStorage.setItem(`${key}:corrupt`, raw);
-    } catch { }
-    try {
-      localStorage.removeItem(key);
-    } catch { }
+    backupStorageValue(key, stored.raw);
+    removeStorageValue(key);
     return true;
   };
 
-  const TOAST_DURATION_MS = 2500;
+  /* ------------------------------------------------------------------ */
+  /* Browser UI helpers                                                 */
+  /* ------------------------------------------------------------------ */
+
+  const TOAST_DURATION_MS = 5000;
 
   const showToast = (message, type = 'success') => {
     if (typeof document === 'undefined') return;
@@ -310,15 +337,20 @@
     parseNumber,
     toMinor,
     fromMinor,
-    roundToUnit,
     distributeUnits,
     roundAmount,
     settleBalances,
     settleGreedy,
     EXACT_LIMIT,
     MAX_SETTLE_PEOPLE,
+    MAX_NAME_LENGTH,
+    ROUND_STORAGE_KEY,
+    CORRUPT_SUFFIX,
     formatTimestamp,
     formatAmount,
+    readStorageValue,
+    backupStorageValue,
+    removeStorageValue,
     toast,
     copyToClipboard,
     repairStoredJson,
