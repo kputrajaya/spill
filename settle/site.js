@@ -323,7 +323,7 @@
                 }));
               } else {
                 clearHandoffParams();
-                toast.error(`Too many people (limit: ${MAX_PEOPLE}).`);
+                toast.error(`Limit: ${MAX_PEOPLE} people. Delete one, then try again.`);
               }
             }
           }
@@ -542,7 +542,7 @@
           if (!overrides) {
             clearHandoffParams();
             if (pending) this.cancelForm();
-            toast.error(`Too many people (limit: ${MAX_PEOPLE}).`);
+            toast.error(`Limit: ${MAX_PEOPLE} people. Delete one, then try again.`);
             return true;
           }
 
