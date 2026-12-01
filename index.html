@@ -79,7 +79,7 @@
                     aria-label="Shared by everyone" :aria-pressed="!row.placeholder && row.shareCount === 0">
                     All
                   </button>
-                  <template x-for="person in people" :key="person">
+                  <template x-for="person in sortedPeople" :key="person">
                     <button type="button" class="chip" x-show="!row.placeholder"
                       :class="{ 'is-on': row.shares[person] > 0 }" @click="cycleShare(row.index, person)"
                       :aria-pressed="row.shares[person] > 0">

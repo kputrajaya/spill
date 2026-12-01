@@ -121,8 +121,9 @@ test('parseItems skips broken amounts and blank lines', () => {
   assert.equal(trailing.skipped, 0);
 });
 
-test('parseNames normalizes, deduplicates, and sorts names', () => {
+test('parseNames normalizes and deduplicates names in entry order', () => {
   assert.deepEqual(parseNames(' ani budi ANI 123 '), ['ANI', 'BUDI']);
+  assert.deepEqual(parseNames('budi ani'), ['BUDI', 'ANI']);
   assert.equal(sanitizeName('a-b c'), 'ABC');
 });
 

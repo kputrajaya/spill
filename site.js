@@ -62,7 +62,7 @@
       .map(sanitizeName)
       .filter(Boolean)
       .forEach((name) => names.add(name));
-    return [...names].sort();
+    return [...names];
   };
 
   // One entry per line; the first standalone amount is used.
@@ -314,6 +314,10 @@
           return parseNames(this.nameText);
         },
 
+        get sortedPeople() {
+          return [...this.people].sort();
+        },
+
         get assignmentItems() {
           return this.parsedItems.items.map((item, index) => ({
             index,
@@ -357,14 +361,12 @@
           if (state.t != null) this.totalPaid = state.t;
           if (state.i != null) this.itemText = state.i;
 
-          let linkedPeople = [];
-          if (state.p != null) {
-            linkedPeople = state.p.split(/[|,]/).map(sanitizeName).filter(Boolean);
-          }
-
           if (state.a != null) this.shares = parseShares(state.a);
 
-          this.nameText = linkedPeople.length ? [...new Set(linkedPeople)].sort().join(' ') : '';
+          this.nameText =
+            state.p != null
+              ? parseNames(state.p.replace(/[|,]/g, ' ')).join(' ')
+              : '';
         },
 
         // The price field grows with its content instead of scrolling

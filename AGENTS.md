@@ -68,7 +68,7 @@ Both pages load Alpine.js, Alpine Persist, and Bootstrap CSS from CDN URLs. The 
 Root state model:
 
 - Source state: `totalPaid`, `itemText`, `nameText`, `shares`, `bill`, `scanning`, `roundWhole`.
-- Derived getters: `parsedItems`, `people`, `assignmentItems`, `chipRows`, `warning`.
+- Derived getters: `parsedItems`, `people`, `sortedPeople`, `assignmentItems`, `chipRows`, `warning`.
 - Cached computed: `bill`.
 - Persisted: `spill:roundWhole` only.
 
@@ -133,7 +133,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Per-field guidance stays out of paragraphs under the fields.
 - Prices are entered or pasted into one field; each line becomes at most one item, using its first standalone amount. Later numbers on the same line, such as quantities or package sizes, are ignored. Lines may carry a name, as `Name 30.000` or `30.000 - Name`; the name stays visible in the field but is not used in calculations.
 - Amounts accept loose input: currency symbols separated by whitespace, thousands separators (`.`, `,`), and decimal commas. If both separators appear, the rightmost is decimal. A single separator followed by three digits is thousands, so `6.000`, `6,000`, `6.000,00`, and `6,000.00` all become `6000`. Spaces split tokens, so `6 000` reads as `6`. A malformed amount such as `6x0j00` is skipped with a warning.
-- People is a single-line field; only whitespace separates names, every other symbol is dropped and names keep letters only, so they are uppercased, deduplicated, sorted, and displayed space-separated on blur; they are not persisted and come from input or a share link only.
+- People is a single-line field; only whitespace separates names, every other symbol is dropped and names keep letters only, so they are uppercased, deduplicated, and displayed space-separated on blur in entry order; item chips and result columns sort them alphabetically. They are not persisted and come from input or a share link only.
 - The Item prices field is split 1:2: the price textarea on the left and the untitled chip rows on the right, the latter shown once there are both prices and names. Skipped and blank lines keep an empty chip row so the rows stay aligned with the text. There is no bulk reset, only a per-row `All` chip; the chip rows scroll sideways together as one strip.
 - An item with no name selected is shared by everyone in the roster.
 - Tapping a selected name cycles ×1 → ×2 → off so an item can split unevenly: `A×2 + B×1` gives A two thirds of that item.
