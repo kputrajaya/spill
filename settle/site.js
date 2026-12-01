@@ -448,10 +448,7 @@
         async copySyncLink(key = this.syncKey) {
           if (!key) return;
 
-          const url = new URL(window.location.href);
-          url.search = '';
-          url.searchParams.set(SYNC_KEY_PARAM, key);
-          const copied = await copyToClipboard(url.toString());
+          const copied = await copyToClipboard(this.ledgerUrl(key));
           copied
             ? toast.success('Link copied.')
             : toast.error('Clipboard unavailable.');
@@ -772,6 +769,25 @@
           });
         },
 
+        commitSettlements(payments) {
+          const createdAt = new Date().toISOString();
+          payments.forEach(({ transfer, amount }) => {
+            this.recordSettlement(transfer, amount, createdAt);
+          });
+          this.touch();
+
+          if (payments.length === 1) {
+            const { transfer } = payments[0];
+            toast.success(
+              `Settlement recorded: ${transfer.from} → ${transfer.to}, ${this.formatAmount(
+                transfer.amount
+              )}.`
+            );
+          } else {
+            toast.success(`${payments.length} settlements recorded.`);
+          }
+        },
+
         closeTransfer(transfer) {
           const amount = toMinor(transfer.amount);
           if (!Number.isSafeInteger(amount) || amount <= 0) return;
@@ -781,13 +797,7 @@
           )}?`;
           if (!confirm(message)) return;
 
-          this.recordSettlement(transfer, amount, new Date().toISOString());
-          this.touch();
-          toast.success(
-            `Settlement recorded: ${transfer.from} → ${transfer.to}, ${this.formatAmount(
-              transfer.amount
-            )}.`
-          );
+          this.commitSettlements([{ transfer, amount }]);
         },
 
         settleAll() {
@@ -808,22 +818,7 @@
           const count = payments.length;
           if (!confirm(`Record ${count} settlement${count === 1 ? '' : 's'}?`)) return;
 
-          const createdAt = new Date().toISOString();
-          payments.forEach(({ transfer, amount }) => {
-            this.recordSettlement(transfer, amount, createdAt);
-          });
-          this.touch();
-
-          if (count === 1) {
-            const { transfer } = payments[0];
-            toast.success(
-              `Settlement recorded: ${transfer.from} → ${transfer.to}, ${this.formatAmount(
-                transfer.amount
-              )}.`
-            );
-          } else {
-            toast.success(`${count} settlements recorded.`);
-          }
+          this.commitSettlements(payments);
         },
 
         /* --------------------------- Settings ------------------------- */
@@ -842,40 +837,29 @@
           });
         },
 
-        closePeople() {
-          if (!this.applyDraftPeople()) return;
+        resetPeopleDraft() {
           this.settingsBase = [];
           this.settingsDraft = [];
           this.settingsError = '';
+        },
+
+        closePeople() {
+          if (!this.applyDraftPeople()) return;
+          this.resetPeopleDraft();
           this.$refs.peopleDialog?.close();
         },
 
         cancelPeople() {
-          this.settingsBase = [];
-          this.settingsDraft = [];
-          this.settingsError = '';
+          this.resetPeopleDraft();
           this.$refs.peopleDialog?.close();
         },
 
         openLedgers() {
-          this.settingsLedgers = this.ledgers.map((ledger) => {
-            let count = 0;
-            if (ledger.key === this.syncKey) {
-              count = this.state.transactions.length;
-            } else {
-              const stored = readStorageValue(ledgerStorageKey(ledger.key));
-              if (
-                stored.found &&
-                !stored.corrupt &&
-                stored.value &&
-                Array.isArray(stored.value.transactions)
-              ) {
-                count = stored.value.transactions.length;
-              }
-            }
-            return { ...ledger, count };
-          });
           this.settingsLedgerStates = {};
+          this.settingsLedgers = this.ledgers.map((ledger) => ({
+            ...ledger,
+            count: this.ledgerStateFor(ledger.key)?.transactions.length || 0,
+          }));
           this.settingsLedgerKey = this.syncKey;
           this.ledgerError = '';
           this.$nextTick(() => {
@@ -883,20 +867,21 @@
           });
         },
 
-        closeLedgers() {
-          if (!this.finishLedgers()) return;
+        resetLedgerDraft() {
           this.settingsLedgers = [];
           this.settingsLedgerStates = {};
           this.settingsLedgerKey = '';
           this.ledgerError = '';
+        },
+
+        closeLedgers() {
+          if (!this.finishLedgers()) return;
+          this.resetLedgerDraft();
           this.$refs.ledgerDialog?.close();
         },
 
         cancelLedgers() {
-          this.settingsLedgers = [];
-          this.settingsLedgerStates = {};
-          this.settingsLedgerKey = '';
-          this.ledgerError = '';
+          this.resetLedgerDraft();
           this.$refs.ledgerDialog?.close();
         },
 
@@ -994,12 +979,18 @@
           return mostRecent?.key || '';
         },
 
-        navigateToLedger(key) {
-          if (!key) return;
+        ledgerUrl(key) {
+          if (!key) return '';
           const url = new URL(window.location.href);
           url.search = '';
           url.searchParams.set(SYNC_KEY_PARAM, key);
-          window.location.assign(url.toString());
+          return url.toString();
+        },
+
+        navigateToLedger(key) {
+          const url = this.ledgerUrl(key);
+          if (!url) return;
+          window.location.assign(url);
         },
 
         finishLedgers() {
@@ -1195,7 +1186,7 @@
         },
 
         formatMinor(cents) {
-          return formatAmount(fromMinor(cents), this.roundWhole);
+          return this.formatAmount(fromMinor(cents));
         },
 
         shareCell(transaction, personId) {
