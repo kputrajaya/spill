@@ -291,18 +291,37 @@
 
   const showToast = (message, type = 'success') => {
     if (typeof document === 'undefined') return;
-    // Native <dialog> sits in the top layer, above page-level toasts. Prefer a
-    // stack inside the open dialog so feedback remains visible.
-    const stack =
-      document.querySelector('dialog[open] [data-toast-stack]') ||
-      document.getElementById('toastStack');
+    // Raise the single page toast stack into the top layer so it stays above
+    // any open modal dialog.
+    const stack = document.getElementById('toastStack');
     if (!stack) return;
+
+    if (
+      typeof stack.showPopover === 'function' &&
+      !stack.hasAttribute('popover')
+    ) {
+      stack.setAttribute('popover', 'manual');
+    }
+    if (typeof stack.showPopover === 'function' && stack.hasAttribute('popover')) {
+      try {
+        // Re-showing moves the stack above a dialog opened since the last toast.
+        if (stack.matches(':popover-open')) stack.hidePopover();
+        stack.showPopover();
+      } catch {}
+    }
 
     const item = document.createElement('div');
     item.className = `toast-item toast-item-${type}`;
     item.textContent = message;
     stack.appendChild(item);
-    setTimeout(() => item.remove(), TOAST_DURATION_MS);
+    setTimeout(() => {
+      item.remove();
+      if (!stack.children.length) {
+        try {
+          if (stack.matches(':popover-open')) stack.hidePopover();
+        } catch {}
+      }
+    }, TOAST_DURATION_MS);
   };
 
   const toast = {

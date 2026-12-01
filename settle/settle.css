@@ -223,21 +223,6 @@
   border-top: 1px solid var(--line);
 }
 
-/* Keep dialog feedback inside the dialog instead of the page bottom. */
-.settle-dialog .toast-stack {
-  position: sticky;
-  left: auto;
-  bottom: 0.5rem;
-  width: auto;
-  max-width: 100%;
-  margin-top: 0.75rem;
-  transform: none;
-}
-
-.settle-dialog .toast-stack:empty {
-  margin-top: 0;
-}
-
 .settings-list {
   display: flex;
   flex-direction: column;

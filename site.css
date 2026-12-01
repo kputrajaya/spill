@@ -186,6 +186,24 @@ body {
   pointer-events: none;
 }
 
+/* Promoted to the top layer as a manual popover so toasts sit above dialogs. */
+.toast-stack[popover] {
+  inset: auto auto calc(1rem + env(safe-area-inset-bottom)) 50%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.toast-stack[popover]:not(:popover-open) {
+  display: none;
+}
+
+.toast-stack[popover]:popover-open {
+  display: flex;
+}
+
 .toast-item {
   display: block;
   border-radius: 10px;
