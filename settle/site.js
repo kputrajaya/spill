@@ -925,7 +925,7 @@
 
         addDraftLedger(copyCurrent = false) {
           if (this.settingsLedgers.length >= MAX_LEDGERS) {
-            this.ledgerError = `Limit: ${MAX_LEDGERS} ledgers. Delete one first.`;
+            this.ledgerError = `Limit: ${MAX_LEDGERS} ledgers.`;
             return;
           }
 
