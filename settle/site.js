@@ -246,6 +246,16 @@
           return `${label}: ${formatAmount(fromMinor(difference), false)}.`;
         },
 
+        // Every form has one error slot above its actions. The transaction form
+        // folds amount, save, and manual-share errors into that slot.
+        get formErrorMessage() {
+          if (!this.form) return '';
+          if (this.form.amount && !(this.formAmountMinor > 0)) {
+            return 'Enter a valid amount.';
+          }
+          return this.form.error || this.formInlineError || '';
+        },
+
         /* ---------------------------- Setup --------------------------- */
 
         init() {

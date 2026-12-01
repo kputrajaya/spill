@@ -240,7 +240,7 @@
           <button class="btn btn-quiet btn-sm" type="button" @click="addDraftPerson()">Add new</button>
         </div>
 
-        <p class="help help-warn mt-3 mb-0" x-show="settingsError" x-text="settingsError" role="alert"></p>
+        <p class="help help-warn form-error" x-show="settingsError" x-text="settingsError" role="alert"></p>
 
         <div class="dialog-actions">
           <button class="btn btn-quiet" type="button" @click="cancelPeople()">Cancel</button>
@@ -288,7 +288,7 @@
           <button class="btn btn-quiet btn-sm" type="button" @click="addDraftLedger(true)">Duplicate selected</button>
         </div>
 
-        <p class="help help-warn mt-2 mb-0" x-show="ledgerError" x-text="ledgerError" role="alert"></p>
+        <p class="help help-warn form-error" x-show="ledgerError" x-text="ledgerError" role="alert"></p>
 
         <div class="dialog-actions">
           <button class="btn btn-quiet" type="button" @click="cancelLedgers()">Cancel</button>
@@ -313,10 +313,7 @@
           <input id="txnAmount" x-ref="amountInput" class="form-control" type="text" inputmode="decimal"
             autocomplete="off" placeholder="100000" x-model="form.amount" @input="form.error = null"
             x-init="form.id === null && !form.syncPending && window.matchMedia('(pointer: fine)').matches && $el.focus()"
-            :aria-invalid="!!form.error" />
-          <p class="help help-warn mt-2 mb-0" x-show="form.amount && !(formAmountMinor > 0)" role="alert">
-            Enter a valid amount.
-          </p>
+            :aria-invalid="!!form.amount && !(formAmountMinor > 0)" />
         </div>
 
         <div class="field-block">
@@ -375,9 +372,7 @@
           </div>
         </div>
 
-        <p class="help help-warn mt-3 mb-0" x-show="form.error" x-text="form.error" role="alert"></p>
-        <p class="help form-inline-error mt-3 mb-0" x-show="formInlineError" x-text="formInlineError"
-          role="status" aria-live="polite"></p>
+        <p class="help help-warn form-error" x-show="formErrorMessage" x-text="formErrorMessage" role="alert"></p>
 
         <div class="dialog-actions">
           <button class="btn btn-quiet" type="button" @click="cancelForm()">Cancel</button>

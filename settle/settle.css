@@ -63,10 +63,9 @@
   bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 
-.form-inline-error {
-  color: var(--warn-ink);
-  font-weight: 600;
-  text-align: left;
+/* One error slot per form, immediately above the action row. */
+.form-error {
+  margin: 0.9rem 0 0;
 }
 
 @media (max-width: 575.98px) {
