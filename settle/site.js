@@ -619,10 +619,10 @@
             toast.error('Add at least two people.');
             return;
           }
-          this.startForm(null);
+          this.startForm(null, { focusAmount: true });
         },
 
-        startForm(overrides) {
+        startForm(overrides, { focusAmount = false } = {}) {
           const staged = overrides?.stagedPeople || [];
           const people = [...this.state.people, ...staged];
           const manual = Object.fromEntries(people.map((person) => [person.id, '0']));
@@ -637,6 +637,7 @@
             stagedPeople: [],
             syncPending: false,
             ...(overrides || {}),
+            focusAmount,
             manual,
             error: null,
           };

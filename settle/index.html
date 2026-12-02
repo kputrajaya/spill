@@ -300,11 +300,12 @@
 
   <!-- Add / edit form -->
   <template x-if="formOpen">
-    <dialog class="settle-dialog txn-dialog" x-ref="txnDialog" aria-labelledby="txnDialogTitle"
+    <dialog class="settle-dialog txn-dialog" x-ref="txnDialog" tabindex="-1" aria-labelledby="txnDialogTitle"
       @click.self="cancelForm()" @cancel.prevent="cancelForm()">
       <div class="dialog-body">
         <div class="section-head">
-          <span class="section-title" id="txnDialogTitle"
+          <span class="section-title" id="txnDialogTitle" tabindex="-1"
+            x-effect="$el.toggleAttribute('autofocus', !form?.focusAmount)"
             x-text="form && form.id ? 'Edit transaction' : 'Add transaction'"></span>
         </div>
 
@@ -312,7 +313,7 @@
           <label class="field-label" for="txnAmount">Amount</label>
           <input id="txnAmount" x-ref="amountInput" class="form-control" type="text" inputmode="decimal"
             autocomplete="off" placeholder="100000" x-model="form.amount" @input="form.error = null"
-            x-init="form.id === null && !form.syncPending && window.matchMedia('(pointer: fine)').matches && $el.focus()"
+            x-effect="$el.toggleAttribute('autofocus', !!form?.focusAmount)"
             :aria-invalid="!!form.amount && !(formAmountMinor > 0)" />
         </div>
 

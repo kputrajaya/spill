@@ -201,6 +201,11 @@
   color: var(--ink);
 }
 
+/* Edit/handoff dialogs focus the heading instead of the amount field. */
+#txnDialogTitle:focus {
+  outline: none;
+}
+
 .settle-dialog.txn-dialog {
   width: calc(100% - 2rem);
   max-width: 640px;
