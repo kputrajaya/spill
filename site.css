@@ -55,10 +55,10 @@ html {
 html,
 body {
   max-width: 100%;
-  overflow-x: hidden;
+  /* clip keeps the viewport as the scroller; overflow-x:hidden would make
+     body a vertical scroll container on browsers without clip support. */
   overflow-x: clip;
   overscroll-behavior-x: none;
-  touch-action: pan-y pinch-zoom;
 }
 
 body {
@@ -92,6 +92,9 @@ body {
 
 .page {
   padding: 1rem 1rem 0.5rem;
+  /* Keep horizontal page panning off the content, but leave the viewport
+     gesture handling native. Nested scrollers override this. */
+  touch-action: pan-y pinch-zoom;
 }
 
 .page-head {
