@@ -40,7 +40,7 @@
     shortLedgerId,
     buildShares,
     computeLedger,
-    computeTransfers,
+    computeTransfersFromBalances,
     readHandoff,
     normalizeState,
     createState,
@@ -82,6 +82,61 @@
     } catch { }
   };
 
+  // Alpine evaluates every x-for binding separately, so balances and transfers
+  // are read many times per render. Compute once per committed revision.
+  let ledgerViewCache = null;
+
+  const ledgerViewFor = (state) => {
+    const cached = ledgerViewCache;
+    if (
+      cached &&
+      cached.state === state &&
+      cached.rev === state.rev &&
+      cached.people === state.people &&
+      cached.transactions === state.transactions
+    ) {
+      return cached.view;
+    }
+
+    const ledger = computeLedger(state.people, state.transactions);
+    const names = Object.fromEntries(
+      state.people.map((person) => [person.id, person.name])
+    );
+    const view = {
+      balanceRows: state.people.map((person) => ({
+        id: person.id,
+        name: person.name,
+        paid: fromMinor(ledger.paid[person.id] || 0),
+        spent: fromMinor(ledger.spent[person.id] || 0),
+        balance: fromMinor(ledger.balances[person.id] || 0),
+      })),
+      transfers: computeTransfersFromBalances(state.people, ledger.balances).map(
+        (transfer) => ({
+          ...transfer,
+          from: names[transfer.fromId] || '?',
+          to: names[transfer.toId] || '?',
+        })
+      ),
+    };
+
+    ledgerViewCache = {
+      state,
+      rev: state.rev,
+      people: state.people,
+      transactions: state.transactions,
+      view,
+    };
+    return view;
+  };
+
+  // Manual rows are re-read by several getters per keystroke. Parsing all rows
+  // again is only needed when an id or typed value changes.
+  let manualValuesCache = { signature: '', values: null };
+
+  // The server resends an identical payload on every sub. Remember the last
+  // raw snapshot per component so unchanged polls skip normalize/compare.
+  const remoteSnapshotCache = new WeakMap();
+
   /* ------------------------------------------------------------------ */
   /* Component                                                          */
   /* ------------------------------------------------------------------ */
@@ -111,29 +166,11 @@
         /* ---------------------------- State --------------------------- */
 
         get balanceRows() {
-          const ledger = computeLedger(this.state.people, this.state.transactions);
-          return this.state.people.map((person) => ({
-            id: person.id,
-            name: person.name,
-            paid: fromMinor(ledger.paid[person.id] || 0),
-            spent: fromMinor(ledger.spent[person.id] || 0),
-            balance: fromMinor(ledger.balances[person.id] || 0),
-          }));
+          return ledgerViewFor(this.state).balanceRows;
         },
 
         get transfers() {
-          const names = Object.fromEntries(
-            this.state.people.map((person) => [person.id, person.name])
-          );
-          return computeTransfers(this.state.people, this.state.transactions).map(
-            (transfer) => ({
-              fromId: transfer.fromId,
-              toId: transfer.toId,
-              from: names[transfer.fromId] || '?',
-              to: names[transfer.toId] || '?',
-              amount: transfer.amount,
-            })
-          );
+          return ledgerViewFor(this.state).transfers;
         },
 
         get sortedTransactions() {
@@ -186,12 +223,24 @@
         },
 
         get formManualMinor() {
+          const people = this.formPayerOptions;
+          const manual = this.form?.manual || {};
+          let signature = '';
+          people.forEach((person) => {
+            signature += `${person.id}\u0000${manual[person.id] ?? ''}\u0001`;
+          });
+
+          if (manualValuesCache.signature === signature && manualValuesCache.values) {
+            return manualValuesCache.values;
+          }
+
           const values = {};
-          this.formPayerOptions.forEach((person) => {
-            const raw = this.form?.manual?.[person.id];
+          people.forEach((person) => {
+            const raw = manual[person.id];
             const text = raw == null ? '' : String(raw).trim();
             values[person.id] = text ? toMinor(text) : 0;
           });
+          manualValuesCache = { signature, values };
           return values;
         },
 
@@ -316,15 +365,10 @@
             const payload = readHandoff(window.location.search);
             if (payload) {
               const overrides = this.handoffOverrides(payload, { provisional: true });
-              if (overrides) {
-                this.startForm({ ...overrides, syncPending: true });
-                this.form.peopleSnapshot = this.formPayerOptions.map((person) => ({
-                  ...person,
-                }));
-              } else {
-                clearHandoffParams();
-                toast.error(`Limit: ${MAX_PEOPLE} people. Delete one, then try again.`);
-              }
+              this.startForm({ ...overrides, syncPending: true });
+              this.form.peopleSnapshot = this.formPayerOptions.map((person) => ({
+                ...person,
+              }));
             }
           }
 
@@ -390,17 +434,36 @@
           this.publish();
         },
 
-        // Whole-state last-write-wins: higher rev, then canonical content.
+        // Whole-state last-write-wins: higher rev, then exact snapshot content.
         applyRemote(data) {
-          // Some channels answer with an explicit null instead of silence;
-          // treat it as a completed read and seed local state.
-          if (data == null) {
-            this.markSyncReady();
-            this.receivedRemote = true;
+          if (!data || typeof data !== 'object') return;
+          if (!Array.isArray(data.people) || !Array.isArray(data.transactions)) return;
+          if (
+            typeof data.ledgerKey === 'string' &&
+            data.ledgerKey &&
+            data.ledgerKey !== this.syncKey
+          ) {
             return;
           }
-          if (typeof data !== 'object') return;
-          if (!Array.isArray(data.people) || !Array.isArray(data.transactions)) return;
+
+          // The server resends the same payload on every 60s sub. Skip the
+          // normalize/compare work unless the local revision changed since the
+          // last identical snapshot.
+          const snapshotJson = JSON.stringify(data);
+          const cachedSnapshot = remoteSnapshotCache.get(this);
+          if (
+            cachedSnapshot &&
+            cachedSnapshot.json === snapshotJson &&
+            this.state.rev === cachedSnapshot.rev
+          ) {
+            this.receivedRemote = true;
+            this.markSyncReady();
+            return;
+          }
+          remoteSnapshotCache.set(this, {
+            json: snapshotJson,
+            rev: this.state.rev,
+          });
 
           const next = normalizeState(data);
           // Never adopt a snapshot belonging to another channel.
@@ -1042,7 +1105,10 @@
           );
           if (keptActive && !deletingCurrent) keptActive.updatedAt = Date.now();
 
-          this.ledgers = this.settingsLedgers;
+          this.ledgers = this.settingsLedgers.map(({ key, updatedAt }) => ({
+            key,
+            updatedAt,
+          }));
           writeIndex(target, this.ledgers);
 
           if (target === this.syncKey && !deletingCurrent) return true;

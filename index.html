@@ -67,7 +67,7 @@
               Item prices
             </label>
             <textarea id="itemsInput" class="form-control list-input" rows="2" wrap="off" placeholder="20000&#10;30000"
-              x-model="itemText"></textarea>
+              x-ref="itemsInput" x-model="itemText"></textarea>
           </div>
 
           <div class="items-assign" x-show="assignmentItems.length && people.length">

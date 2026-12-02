@@ -12,9 +12,7 @@ Spill is a small browser-based bill splitter with two pages:
 This is a zero-build project. There is no npm package, bundler, or TypeScript setup. Tests run directly with Node:
 
 ```bash
-node tests/site.test.js
-node tests/settle.test.js
-node tests/settle.sync.test.js
+node tests/spill.test.js
 ```
 
 Run the static site locally with:
@@ -42,9 +40,7 @@ The deployed site is hosted on Vercel. `vercel.json` configures `api/upload.py` 
 - `settle/sync.js` — PubSub constants, key handling, URL-key fallback, host selection, and sync client creation
 - `settle/site.js` — settle Alpine component and UI orchestration; imports the ledger and sync modules
 - `settle/settle.css` — settle-page components layered on the shared tokens in `site.css`
-- `tests/site.test.js` — Node checks for parsing, splitting, share links, and settlement solver
-- `tests/settle.test.js` — Node checks for split modes, ledger totals, handoff validation, storage normalization, and sync ordering
-- `tests/settle.sync.test.js` — Node checks for snapshot receive, revision conflicts, and stale republishing through the settle component
+- `tests/spill.test.js` — Node checks for split parsing/calculation, settlement solver, settle ledger math, storage normalization, handoff validation, revision ordering, and snapshot receive/conflicts
 - `site.css` — tokens and components, grouped as: tokens, base, layout, fields, buttons, chips/item rows, tables, responsive
 - `api/upload.py` — Vercel Python function that resizes/grayscales an uploaded receipt, sends it to a vision model with a 30-second timeout, and returns extracted JSON. Requires `HOST`; requests fail closed when it is missing and only same-origin browsers are accepted.
 - `requirements.txt` — pinned Python dependencies for receipt scanning
@@ -63,7 +59,7 @@ Both pages load Alpine.js, Alpine Persist, and Bootstrap CSS from CDN URLs. The 
 - `site.css` — shared design tokens and components.
 - `settle/settle.css` — settle-only layout, split-mode, manual-input, and dialog styles.
 - `api/upload.py` — Vercel handler; secrets and external calls stay server-side.
-- `tests/*.test.js` — Node-only tests; never loaded by either page.
+- `tests/spill.test.js` — Node-only tests; never loaded by either page.
 
 Root state model:
 
@@ -183,12 +179,10 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 
 ## Verification
 
-For calculation or settlement changes, run all suites:
+For calculation or settlement changes, run the suite:
 
 ```bash
-node tests/site.test.js
-node tests/settle.test.js
-node tests/settle.sync.test.js
+node tests/spill.test.js
 ```
 
 For frontend changes, open both pages and check bill calculation, empty states, URL state restoration, copy actions, rounding, the Result `Send to Settle` handoff, add/edit/delete transactions, all split modes, People rename/remove guards, persistence after reload, and settlement copying. For sync changes, open two tabs with the same `?k=` link and check that adding, editing, deleting, and renaming propagate both ways, while a tab without `k` stays local. Both pages must stay free of horizontal overflow at mobile widths (test ~390 px); the split price field grows vertically with its content and scrolls sideways instead of wrapping.

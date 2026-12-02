@@ -213,15 +213,19 @@
     return { paid, spent, balances };
   };
 
-  const computeTransfers = (people = [], transactions = []) => {
+  const computeTransfersFromBalances = (people = [], balances = {}) => {
     const ids = people.map((person) => person.id);
-    const { balances } = computeLedger(people, transactions);
-    const values = ids.map((id) => fromMinor(balances[id]));
+    const values = ids.map((id) => fromMinor(balances[id] || 0));
     return settleBalances(values).map((transfer) => ({
       fromId: ids[transfer.from],
       toId: ids[transfer.to],
       amount: transfer.amount,
     }));
+  };
+
+  const computeTransfers = (people = [], transactions = []) => {
+    const { balances } = computeLedger(people, transactions);
+    return computeTransfersFromBalances(people, balances);
   };
 
   /* ------------------------------------------------------------------ */
@@ -525,6 +529,7 @@
     buildShares,
     computeLedger,
     computeTransfers,
+    computeTransfersFromBalances,
     readHandoff,
     normalizeState,
     createState,

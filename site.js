@@ -372,10 +372,10 @@
         // The price field grows with its content instead of scrolling
         autoSizeLists() {
           this.$nextTick(() => {
-            document.querySelectorAll('.list-input').forEach((field) => {
-              field.style.height = 'auto';
-              field.style.height = `${field.scrollHeight}px`;
-            });
+            const field = this.$refs.itemsInput;
+            if (!field) return;
+            field.style.height = 'auto';
+            field.style.height = `${field.scrollHeight}px`;
           });
         },
 

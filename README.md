@@ -19,9 +19,7 @@ node server.js
 ## Tests
 
 ```bash
-node tests/site.test.js
-node tests/settle.test.js
-node tests/settle.sync.test.js
+node tests/spill.test.js
 ```
 
 ## Built With

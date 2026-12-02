@@ -22,6 +22,8 @@ MAX_IMAGE_EDGE = 1280
 RECEIPT_MODEL = os.environ.get('RECEIPT_MODEL', '').strip() or 'gpt-4o-mini'
 OPENAI_TIMEOUT_SECONDS = 30
 MAX_COMPLETION_TOKENS = 1024
+MAX_RECEIPT_ITEMS = 200
+MAX_RECEIPT_TEXT = 120
 
 
 def _origin_allowed(headers):
@@ -51,6 +53,37 @@ def _load_image(image_bytes):
         return image
     except (Image.DecompressionBombError, Image.UnidentifiedImageError, OSError):
         raise ValueError('Invalid image') from None
+
+
+def _validated_receipt(value):
+    if not isinstance(value, dict):
+        raise ValueError('Receipt is not an object')
+    total = value.get('total')
+    if total is not None and not isinstance(total, str):
+        raise ValueError('Invalid total')
+    items = value.get('items')
+    if not isinstance(items, list) or len(items) > MAX_RECEIPT_ITEMS:
+        raise ValueError('Invalid items')
+
+    cleaned = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError('Invalid item')
+        name = item.get('name')
+        amount = item.get('amount')
+        if name is not None and not isinstance(name, str):
+            raise ValueError('Invalid item name')
+        if amount is not None and not isinstance(amount, str):
+            raise ValueError('Invalid item amount')
+        cleaned.append({
+            'name': name[:MAX_RECEIPT_TEXT] if name else None,
+            'amount': amount[:MAX_RECEIPT_TEXT] if amount else None,
+        })
+
+    return {
+        'total': total[:MAX_RECEIPT_TEXT] if total else None,
+        'items': cleaned,
+    }
 
 
 def _prepare_data_url(image_bytes):
@@ -113,7 +146,6 @@ class handler(BaseHTTPRequestHandler):
                 if idx == -1:
                     continue
                 data = part[idx + 4:]
-                data = data.split(b'\r\n--')[0]
                 data = data.split(b'\r\n--')[0]
                 image_bytes = data.strip(b'\r\n')
         if not image_bytes:
@@ -207,9 +239,9 @@ class handler(BaseHTTPRequestHandler):
             if content.startswith('```'):
                 content = content.split('\n', 1)[-1].rsplit('```', 1)[0].strip()
             try:
-                receipt = json.loads(content)
-            except json.JSONDecodeError:
-                logging.warning('Receipt response was not valid JSON')
+                receipt = _validated_receipt(json.loads(content))
+            except (json.JSONDecodeError, ValueError):
+                logging.warning('Receipt response was invalid')
                 self.send_error(500, 'Failed to parse receipt')
                 return
 
