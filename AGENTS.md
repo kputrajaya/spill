@@ -173,7 +173,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Treat receipt OCR output as untrusted: validate the response before using it and never expose `OPENAI_API_KEY` to the browser.
 - Do not treat `Origin`/`Referer` checks as authentication. Rate limiting belongs in Vercel WAF or another server-side control.
 - Do not commit secrets, uploaded receipt data, `.vercel` contents, or local environment files.
-- Keep both pages mobile-friendly; this app is commonly used while people are sharing a bill.
+- Keep both pages mobile-friendly; this app is commonly used while people are sharing a bill. Keep `minimum-scale=1` in the viewport meta: pinch zoom-in stays enabled, while zooming below 100% only exposes empty canvas beside the layout.
 - Keep the UI monochrome except the mild-yellow accent used by accent buttons, the Result footer totals, and zero balance cells, plus the soft green/red balance-cell backgrounds; reuse the tokens/components in `site.css` and `settle.css` instead of introducing new colors or fonts.
 - Verify calculation changes with representative cases including shared items, fees, rounding, invalid input, all three split modes, handoffs, and multiple transactions.
 
