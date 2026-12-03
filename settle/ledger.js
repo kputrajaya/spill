@@ -22,7 +22,7 @@
   const MAX_PEOPLE = MAX_SETTLE_PEOPLE;
   const MAX_TRANSACTION_NAME = 40;
   const DEFAULT_TRANSACTION_NAME = 'Bill';
-  const MODES = ['equal', 'owed', 'manual'];
+  const MODES = ['equal', 'manual'];
   // A plausible edit counter. A million committed edits is far past this
   // app's scale, so anything above is corrupt or hostile and is treated as
   // generation 0: rev 1 beats it.
@@ -138,8 +138,16 @@
       )
     );
 
-  // `manual` is a map of person id to integer minor units.
-  const buildShares = ({ mode = 'equal', amount, payerId, people = [], manual = {} } = {}) => {
+  // `manual` is a map of person id to integer minor units. `include` is a map of
+  // person id to boolean; `false` drops that person from an even split.
+  const buildShares = ({
+    mode = 'equal',
+    amount,
+    payerId,
+    people = [],
+    manual = {},
+    include = null,
+  } = {}) => {
     const ids = people.map((person) => (typeof person === 'string' ? person : person.id)).filter(Boolean);
 
     if (!Number.isSafeInteger(amount) || amount <= 0) {
@@ -150,16 +158,6 @@
     }
     if (!ids.includes(payerId)) {
       return { shares: null, error: 'Select who paid.' };
-    }
-
-    if (mode === 'owed') {
-      const others = ids.filter((id) => id !== payerId);
-      const split = splitEvenly(amount, others);
-      const shares = Object.fromEntries(ids.map((id) => [id, 0]));
-      others.forEach((id) => {
-        shares[id] = split[id];
-      });
-      return { shares: compactShares(shares), error: null };
     }
 
     if (mode === 'manual') {
@@ -179,7 +177,11 @@
       return { shares: compactShares(shares), error: null };
     }
 
-    return { shares: compactShares(splitEvenly(amount, ids)), error: null };
+    const recipients = ids.filter((id) => !include || include[id] !== false);
+    if (!recipients.length) {
+      return { shares: null, error: 'Select at least one person.' };
+    }
+    return { shares: compactShares(splitEvenly(amount, recipients)), error: null };
   };
 
   /* ------------------------------------------------------------------ */
@@ -327,14 +329,7 @@
       });
 
       const allTotal = Object.values(shares).reduce((sum, value) => sum + value, 0);
-      const otherTotal = Object.entries(shares)
-        .filter(([id]) => id !== transaction.payerId)
-        .reduce((sum, [, value]) => sum + value, 0);
-      const valid =
-        mode === 'owed'
-          ? otherTotal === amount && (shares[transaction.payerId] || 0) === 0
-          : allTotal === amount;
-      if (!valid) return;
+      if (allTotal !== amount) return;
 
       // Invalid dates fall back to the epoch, not to "now": every client must
       // normalize the same record to the same bytes or sync never converges.
@@ -370,6 +365,71 @@
     if (rev === 0 && transactions.length && legacyRev) rev = 1;
 
     return { rev, ledgerKey, people, transactions };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Remote validation                                                  */
+  /* ------------------------------------------------------------------ */
+
+  const isPlainObject = (value) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  // Hard validation for incoming snapshots. Soft, legitimate legacy shapes
+  // still normalize: `owed` becomes `equal`, and missing ids, names, dates, or
+  // zero-value shares are repaired. Anything a working client cannot produce
+  // (over-cap roster, unknown payer, shares that do not sum, duplicate ids or
+  // names, malformed records) rejects the whole snapshot so a bad publisher
+  // cannot overwrite local data.
+  const isValidSnapshot = (raw) => {
+    if (!isPlainObject(raw)) return false;
+    if (!Array.isArray(raw.people) || !Array.isArray(raw.transactions)) return false;
+    if (raw.people.length > MAX_PEOPLE) return false;
+    if (raw.ledgerKey != null && typeof raw.ledgerKey !== 'string') return false;
+
+    const ids = new Set();
+    const names = new Set();
+    for (const person of raw.people) {
+      if (!isPlainObject(person)) return false;
+      if (typeof person.id !== 'string' || !person.id) return false;
+      if (ids.has(person.id)) return false;
+      const name = cleanPersonName(person.name);
+      if (!name) return false;
+      const key = nameKey(name);
+      if (names.has(key)) return false;
+      names.add(key);
+      ids.add(person.id);
+    }
+
+    const transactionIds = new Set();
+    for (const transaction of raw.transactions) {
+      if (!isPlainObject(transaction)) return false;
+      if (typeof transaction.payerId !== 'string' || !ids.has(transaction.payerId)) {
+        return false;
+      }
+      if (!Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) return false;
+      if (
+        transaction.mode != null &&
+        transaction.mode !== 'owed' &&
+        !MODES.includes(transaction.mode)
+      ) {
+        return false;
+      }
+      if (!isPlainObject(transaction.shares)) return false;
+
+      let total = 0;
+      for (const [id, value] of Object.entries(transaction.shares)) {
+        if (!ids.has(id)) return false;
+        if (!Number.isSafeInteger(value) || value < 0) return false;
+        total += value;
+      }
+      if (total !== transaction.amount) return false;
+
+      if (typeof transaction.id === 'string' && transaction.id) {
+        if (transactionIds.has(transaction.id)) return false;
+        transactionIds.add(transaction.id);
+      }
+    }
+    return true;
   };
 
   /* ------------------------------------------------------------------ */
@@ -487,27 +547,40 @@
       removeStorageValue(ledgerStorageKey(key));
       const state = createState();
       state.ledgerKey = key;
-      return { state, fresh: true, repaired: true };
+      return { state, fresh: true, repaired: true, salvaged: false };
     }
     if (stored.found && stored.value && typeof stored.value === 'object') {
+      const rawPeople = stored.value.people;
+      const rawTransactions = stored.value.transactions;
       const state = normalizeState(stored.value);
       if (state.ledgerKey && state.ledgerKey !== key) {
         backupStorageValue(ledgerStorageKey(key), JSON.stringify(stored.value));
         const fresh = createState();
         fresh.ledgerKey = key;
-        return { state: fresh, fresh: true, repaired: true };
+        return { state: fresh, fresh: true, repaired: true, salvaged: false };
+      }
+      // Dropping records is destructive. Keep the raw bucket before the
+      // normalized state is written back, so nothing is lost silently.
+      const salvaged =
+        !Array.isArray(rawPeople) ||
+        !Array.isArray(rawTransactions) ||
+        state.people.length < rawPeople.length ||
+        state.transactions.length < rawTransactions.length;
+      if (salvaged) {
+        backupStorageValue(ledgerStorageKey(key), JSON.stringify(stored.value));
       }
       state.ledgerKey = key;
       return {
         state,
         fresh: state.rev === 0 && state.transactions.length === 0,
         repaired: false,
+        salvaged,
       };
     }
 
     const state = createState();
     state.ledgerKey = key;
-    return { state, fresh: true, repaired: false };
+    return { state, fresh: true, repaired: false, salvaged: false };
   };
 
   const ledger = {
@@ -532,6 +605,7 @@
     computeTransfersFromBalances,
     readHandoff,
     normalizeState,
+    isValidSnapshot,
     createState,
     compareStates,
     bumpRev,

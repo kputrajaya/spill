@@ -32,6 +32,7 @@ const {
   computeTransfers,
   readHandoff,
   normalizeState,
+  isValidSnapshot,
   createState,
   sameRoster,
   cloneLedgerState,
@@ -151,6 +152,16 @@ test('parseNames normalizes and deduplicates names in entry order', () => {
   assert.deepEqual(parseNames(' ani budi ANI 123 '), ['ANI', 'BUDI']);
   assert.deepEqual(parseNames('budi ani'), ['BUDI', 'ANI']);
   assert.equal(sanitizeName('a-b c'), 'ABC');
+});
+
+test('parseNames keeps at most twenty-five names', () => {
+  const names = Array.from({ length: 30 }, (_, index) =>
+    String.fromCharCode(65 + Math.floor(index / 26)) +
+    String.fromCharCode(65 + (index % 26))
+  );
+  const parsed = parseNames(names.join(' '));
+  assert.equal(parsed.length, 25);
+  assert.deepEqual(parsed, names.slice(0, 25));
 });
 
 test('share weights cap at 2', () => {
@@ -317,6 +328,18 @@ test('calculateBill validates totals like item prices', () => {
   assert.deepEqual(
     calculateBill({ total: 'Rp73.150', items: [73150], people: ['PP'], shares: [{}] }),
     { bill: null, error: 'Enter a valid total.' }
+  );
+});
+
+test('calculateBill rejects unsafe amounts instead of producing NaN', () => {
+  const huge = '9'.repeat(20);
+  assert.deepEqual(
+    calculateBill({ total: huge, items: [100], people: ['PP'], shares: [{}] }),
+    { bill: null, error: 'Enter a valid total.' }
+  );
+  assert.deepEqual(
+    calculateBill({ total: '', items: [huge], people: ['PP'], shares: [{}] }),
+    { bill: null, error: null }
   );
 });
 
@@ -510,19 +533,39 @@ test('equal mode includes the payer', () => {
   assert.equal(shares.you, 3334);
 });
 
-test('owed mode excludes the payer and keeps the total exact', () => {
+test('equal mode can exclude people from the split', () => {
   const people = ['you', 'a', 'b'];
-  const { shares, error } = buildShares({
-    mode: 'owed',
+  const partial = buildShares({
+    mode: 'equal',
     amount: 10000,
     payerId: 'you',
     people,
+    include: { a: false },
   });
 
-  assert.equal(error, null);
-  assert.equal(shares.you, undefined);
-  assert.equal(shares.a + shares.b, 10000);
-  assert.deepEqual(Object.keys(shares), ['a', 'b']);
+  assert.equal(partial.error, null);
+  assert.equal(partial.shares.a, undefined);
+  assert.equal(partial.shares.you + partial.shares.b, 10000);
+
+  const payerOut = buildShares({
+    mode: 'equal',
+    amount: 10000,
+    payerId: 'you',
+    people,
+    include: { you: false },
+  });
+  assert.equal(payerOut.error, null);
+  assert.equal(payerOut.shares.you, undefined);
+  assert.equal(payerOut.shares.a + payerOut.shares.b, 10000);
+
+  const none = buildShares({
+    mode: 'equal',
+    amount: 10000,
+    payerId: 'you',
+    people,
+    include: { you: false, a: false, b: false },
+  });
+  assert.equal(none.error, 'Select at least one person.');
 });
 
 test('manual mode must add up to the amount', () => {
@@ -741,6 +784,111 @@ test('normalizeState drops malformed transactions but keeps valid ones', () => {
   );
   assert.ok(state.transactions[1].name);
   assert.equal(state.transactions[1].name, 'Bill');
+});
+
+test('legacy non-payer records normalize to an even split', () => {
+  const state = normalizeState({
+    people: [
+      { id: 'you', name: 'You' },
+      { id: 'a', name: 'A' },
+    ],
+    transactions: [
+      {
+        id: 't1',
+        payerId: 'you',
+        amount: 1000,
+        mode: 'owed',
+        shares: { you: 0, a: 1000 },
+      },
+    ],
+  });
+
+  assert.equal(state.transactions.length, 1);
+  assert.equal(state.transactions[0].mode, 'equal');
+  assert.deepEqual(state.transactions[0].shares, { a: 1000 });
+});
+
+test('isValidSnapshot accepts legacy shapes and rejects hard corruption', () => {
+  const people = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+
+  // Older data: owed mode, explicit zero share, missing id/name/date.
+  assert.equal(
+    isValidSnapshot({
+      people,
+      transactions: [
+        {
+          id: 't1',
+          payerId: 'a',
+          amount: 100,
+          mode: 'owed',
+          shares: { a: 0, b: 100 },
+          createdAt: 'not-a-date',
+        },
+        { payerId: 'b', amount: 50, shares: { a: 50 } },
+      ],
+    }),
+    true
+  );
+
+  const valid = {
+    people,
+    transactions: [
+      { id: 't1', payerId: 'a', amount: 100, mode: 'equal', shares: { a: 100 } },
+    ],
+  };
+  assert.equal(isValidSnapshot(valid), true);
+
+  const invalid = {
+    'over cap': {
+      people: Array.from({ length: 26 }, (_, index) => ({
+        id: `p${index}`,
+        name: `P${index}`,
+      })),
+      transactions: [],
+    },
+    'unknown payer': {
+      people,
+      transactions: [{ id: 't1', payerId: 'z', amount: 100, shares: { a: 100 } }],
+    },
+    'bad sum': {
+      people,
+      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { a: 99 } }],
+    },
+    'negative share': {
+      people,
+      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { a: 200, b: -100 } }],
+    },
+    'unknown share owner': {
+      people,
+      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { z: 100 } }],
+    },
+    'duplicate person id': {
+      people: [...people, { id: 'a', name: 'C' }],
+      transactions: [],
+    },
+    'duplicate person name': {
+      people: [...people, { id: 'c', name: 'A' }],
+      transactions: [],
+    },
+    'duplicate transaction id': {
+      people,
+      transactions: [
+        { id: 't1', payerId: 'a', amount: 100, shares: { a: 100 } },
+        { id: 't1', payerId: 'a', amount: 50, shares: { a: 50 } },
+      ],
+    },
+    'unknown mode': {
+      people,
+      transactions: [{ id: 't1', payerId: 'a', amount: 100, mode: 'x', shares: { a: 100 } }],
+    },
+    'bad shape': { people: 'nope', transactions: [] },
+  };
+  Object.entries(invalid).forEach(([label, value]) => {
+    assert.equal(isValidSnapshot(value), false, label);
+  });
 });
 
 test('createState starts empty', () => {
@@ -1013,6 +1161,30 @@ test('loadIndex rebuilds a corrupt index from buckets', () => {
   });
 });
 
+test('loadLedger backs up a bucket before dropping invalid records', () => {
+  withStorage((store) => {
+    store.set(
+      'spill:settle:ledger:keyC',
+      JSON.stringify({
+        rev: 1,
+        ledgerKey: 'keyC',
+        people: [
+          { id: 'a', name: 'A' },
+          { id: 'b', name: 'B' },
+        ],
+        transactions: [
+          { id: 'bad', payerId: 'a', amount: 100, mode: 'equal', shares: { a: 50 } },
+        ],
+      })
+    );
+
+    const loaded = loadLedger('keyC');
+    assert.equal(loaded.salvaged, true);
+    assert.equal(loaded.state.transactions.length, 0);
+    assert.ok(store.has('spill:settle:ledger:keyC:corrupt'));
+  });
+});
+
 test('cloneLedgerState copies data and changes the key', () => {
   const source = {
     rev: 4,
@@ -1183,6 +1355,116 @@ test('snapshots from another ledger key are ignored', () => {
 
   assert.equal(component.state.rev, 5);
   assert.deepEqual(component.published, []);
+});
+
+test('poisoned snapshots are ignored and local republishes at the same rev', () => {
+  const people = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  const cases = {
+    'over-cap roster': {
+      people: Array.from({ length: 26 }, (_, index) => ({
+        id: `p${index}`,
+        name: `P${index}`,
+      })),
+      transactions: [],
+    },
+    'unknown payer': {
+      people,
+      transactions: [
+        { id: 't1', payerId: 'z', amount: 100, mode: 'equal', shares: { a: 100 } },
+      ],
+    },
+    'shares do not sum': {
+      people,
+      transactions: [
+        { id: 't1', payerId: 'a', amount: 100, mode: 'equal', shares: { a: 50 } },
+      ],
+    },
+    'duplicate person name': {
+      people: [...people, { id: 'c', name: 'A' }],
+      transactions: [],
+    },
+    'duplicate transaction id': {
+      people,
+      transactions: [
+        { id: 't1', payerId: 'a', amount: 100, mode: 'equal', shares: { a: 100 } },
+        { id: 't1', payerId: 'a', amount: 50, mode: 'equal', shares: { a: 50 } },
+      ],
+    },
+    'unknown mode': {
+      people,
+      transactions: [
+        { id: 't1', payerId: 'a', amount: 100, mode: 'x', shares: { a: 100 } },
+      ],
+    },
+    'malformed shape': { people: 'nope', transactions: [] },
+  };
+
+  Object.entries(cases).forEach(([label, payload]) => {
+    const component = makeComponent();
+    component.state = snapshot(5, 'A');
+    component.applyRemote({ rev: 9, ledgerKey: 'k', ...payload });
+
+    assert.equal(component.state.rev, 5, label);
+    assert.deepEqual(
+      component.state.people.map((person) => person.name),
+      ['A', 'B'],
+      label
+    );
+    assert.deepEqual(component.published, [{ rev: 5, name: 'A' }], label);
+  });
+});
+
+test('rejected snapshots heal at most once per throttle window', () => {
+  const component = makeComponent();
+  component.state = snapshot(5, 'A');
+  const poison = { rev: 9, ledgerKey: 'k', people: 'nope', transactions: [] };
+
+  component.applyRemote(poison);
+  component.applyRemote(poison);
+  assert.equal(component.published.length, 1);
+
+  component.rejectedAt = Date.now() - 6000;
+  component.applyRemote(poison);
+  assert.equal(component.published.length, 2);
+});
+
+test('legacy owed snapshots still apply', () => {
+  const component = makeComponent();
+  component.state = snapshot(5, 'A');
+  component.applyRemote({
+    rev: 6,
+    ledgerKey: 'k',
+    people: [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ],
+    transactions: [
+      { payerId: 'a', amount: 100, mode: 'owed', shares: { a: 0, b: 100 } },
+    ],
+  });
+
+  assert.equal(component.state.rev, 6);
+  assert.equal(component.state.transactions.length, 1);
+  assert.equal(component.state.transactions[0].mode, 'equal');
+  assert.deepEqual(component.state.transactions[0].shares, { b: 100 });
+});
+
+test('new roster people are not auto-selected in the equal form', () => {
+  const component = makeComponent();
+  component.state = snapshot(1, 'A');
+  component.$nextTick = () => { };
+  component.$refs = {};
+  component.startForm(null);
+
+  assert.equal(component.formEqualRows.filter((row) => row.included).length, 0);
+  assert.equal(component.formCanSave, false);
+
+  component.state.people.push({ id: 'c', name: 'C' });
+  assert.equal(component.formEqualRows.filter((row) => row.included).length, 0);
+  assert.equal(component.formCanSave, false);
 });
 
 test('ledger view is cached until the revision changes', () => {

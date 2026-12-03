@@ -338,18 +338,37 @@
           <div class="mode-row" role="group" aria-label="How to split the amount">
             <button type="button" class="chip" :class="{ 'is-on': form.mode === 'equal' }"
               :aria-pressed="form.mode === 'equal'" @click="setMode('equal')">
-              To everyone
-            </button>
-            <button type="button" class="chip" :class="{ 'is-on': form.mode === 'owed' }"
-              :aria-pressed="form.mode === 'owed'" @click="setMode('owed')">
-              To non-payers
+              Equal
             </button>
             <button type="button" class="chip" :class="{ 'is-on': form.mode === 'manual' }"
               :aria-pressed="form.mode === 'manual'" @click="setMode('manual')">
-              Input manually
+              Manual
             </button>
           </div>
           <p class="help mt-2 mb-0" x-text="formModeHelp"></p>
+        </div>
+
+        <div class="field-block" x-show="form.mode === 'equal'">
+          <div class="manual-list">
+            <label class="manual-row equal-row select-all-row">
+              <input class="form-check-input" type="checkbox" @change="toggleAllIncluded()"
+                x-effect="$el.checked = formEqualAllChecked; $el.indeterminate = formEqualIncludedCount > 0 && !formEqualAllChecked"
+                aria-label="Select all people" />
+              <span class="manual-name select-all-text">Select all</span>
+            </label>
+            <template x-for="row in formEqualRows" :key="row.person.id">
+              <label class="manual-row equal-row">
+                <input class="form-check-input" type="checkbox" :checked="row.included"
+                  @change="setIncluded(row.person.id, $event.target.checked)"
+                  :aria-label="`Include ${row.person.name} in the split`" />
+                <span class="manual-name">
+                  <span x-text="row.person.name"></span>
+                  <span class="split-note" x-show="row.person.id === form.payerId">(own share)</span>
+                </span>
+                <span class="equal-amount" x-text="formatMinor(row.cents || 0)"></span>
+              </label>
+            </template>
+          </div>
         </div>
 
         <div class="field-block" x-show="form.mode === 'manual'">

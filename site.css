@@ -19,8 +19,6 @@
   --quiet-bg-hover: #e2e2e2;
   --accent-bg: #f7d24b;
   --accent-bg-hover: #efc62f;
-  --x-hover-bg: var(--ink);
-  --x-hover-ink: #ffffff;
   --warn-bg: #fdecea;
   --warn-ink: #a11912;
 
@@ -278,9 +276,24 @@ textarea.form-control.list-input {
   background-color: var(--ink);
   border-color: var(--ink);
 }
-.form-check-input:focus {
+.form-check-input[type="checkbox"]:indeterminate {
+  background-color: var(--ink);
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.07);
+}
+.form-check-input:focus {
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+.form-check-input:checked:focus {
+  border-color: var(--ink);
+}
+.form-check-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Bootstrap turns the switch knob light blue on focus; keep it light grey. */
+.form-switch .form-check-input:not(:checked):focus {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23d0d0d0'/%3e%3c/svg%3e");
 }
 .form-check-label {
   color: var(--ink-soft);
@@ -343,8 +356,8 @@ textarea.form-control.list-input {
   line-height: 1;
 }
 .btn-x:hover {
-  background: var(--x-hover-bg);
-  color: var(--x-hover-ink);
+  background: var(--quiet-bg-hover);
+  color: var(--ink);
 }
 
 /* ------------------------------------------------------------------ */

@@ -49,7 +49,10 @@
   // back to major units for display.
   const toMinor = (value) => {
     const number = parseNumber(value);
-    return Number.isFinite(number) ? Math.round((number + Number.EPSILON) * MINOR_UNIT) : NaN;
+    if (!Number.isFinite(number)) return NaN;
+    const units = Math.round((number + Number.EPSILON) * MINOR_UNIT);
+    // Beyond safe integers the allocation math is no longer exact.
+    return Number.isSafeInteger(units) ? units : NaN;
   };
 
   const fromMinor = (cents) => cents / MINOR_UNIT;
@@ -98,7 +101,7 @@
   // Exact grouping is O(3^n); 12 remaining nonzero balances is the practical
   // ceiling after exact opposites are removed.
   const EXACT_LIMIT = 12;
-  const MAX_SETTLE_PEOPLE = 20;
+  const MAX_SETTLE_PEOPLE = 25;
   const MAX_NAME_LENGTH = 24;
   const ROUND_STORAGE_KEY = 'spill:roundWhole';
 

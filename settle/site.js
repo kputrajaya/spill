@@ -38,11 +38,13 @@
     ledgerStorageKey,
     cloneLedgerState,
     shortLedgerId,
+    splitEvenly,
     buildShares,
     computeLedger,
     computeTransfersFromBalances,
     readHandoff,
     normalizeState,
+    isValidSnapshot,
     createState,
     compareStates,
     bumpRev,
@@ -64,6 +66,8 @@
 
   const TRANSACTION_WARNING_THRESHOLD = 300;
   const SETTINGS_CONFLICT = 'People changed elsewhere. Cancel and reopen.';
+  // Avoid ping-pong with a bad publisher: at most one heal publish per window.
+  const REJECT_HEAL_INTERVAL_MS = 5000;
 
   // Must run before Alpine initializes $persist.
   if (repairStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
@@ -136,7 +140,6 @@
   // The server resends an identical payload on every sub. Remember the last
   // raw snapshot per component so unchanged polls skip normalize/compare.
   const remoteSnapshotCache = new WeakMap();
-
   /* ------------------------------------------------------------------ */
   /* Component                                                          */
   /* ------------------------------------------------------------------ */
@@ -162,6 +165,7 @@
         receivedRemote: false,
         freshJoin: false,
         lastPublishedRev: 0,
+        rejectedAt: 0,
 
         /* ---------------------------- State --------------------------- */
 
@@ -222,6 +226,37 @@
           return this.form ? toMinor(this.form.amount) : NaN;
         },
 
+        get formEqualIncludedCount() {
+          const include = this.form?.include || {};
+          return this.formPayerOptions.filter(
+            (person) => include[person.id] === true
+          ).length;
+        },
+
+        get formEqualAllChecked() {
+          const include = this.form?.include || {};
+          return this.formPayerOptions.every((person) => include[person.id] === true);
+        },
+
+        // Live preview of an even split across the checked people. Allocation
+        // follows roster order so the preview matches the saved shares.
+        get formEqualRows() {
+          const include = this.form?.include || {};
+          const selected = this.formPayerOptions.filter(
+            (person) => include[person.id] === true
+          );
+          const amount = this.formAmountMinor;
+          const split =
+            Number.isSafeInteger(amount) && amount > 0 && selected.length
+              ? splitEvenly(amount, selected.map((person) => person.id))
+              : null;
+          return this.formPayerOptions.map((person) => ({
+            person,
+            included: include[person.id] === true,
+            cents: split ? split[person.id] || 0 : null,
+          }));
+        },
+
         get formManualMinor() {
           const people = this.formPayerOptions;
           const manual = this.form?.manual || {};
@@ -268,18 +303,15 @@
           if (!Number.isSafeInteger(amount) || amount <= 0) return false;
           if (!this.formPayerOptions.some((person) => person.id === this.form.payerId)) return false;
           if (this.form.mode === 'manual') return this.formManualValid;
-          return true;
+          return this.formEqualRows.some((row) => row.included);
         },
 
         get formModeHelp() {
           if (!this.form) return '';
-          if (this.form.mode === 'owed') {
-            return 'Only non-payers share this total.';
-          }
           if (this.form.mode === 'manual') {
-            return 'Enter each person’s share. The payer’s row is not a debt.';
+            return 'Enter each person’s share manually.';
           }
-          return 'The total is split among everyone, including the payer.';
+          return 'The total is split between the selected people.';
         },
 
         get formInlineError() {
@@ -350,6 +382,9 @@
           }
           if (ledger.repaired) {
             toast.error('Ledger was unreadable; started fresh (backup kept).');
+          }
+          if (ledger.salvaged) {
+            toast.error('Some ledger data was invalid; kept what we could (backup kept).');
           }
           if (blocked) {
             clearHandoffParams();
@@ -434,15 +469,32 @@
           this.publish();
         },
 
+        // A hard-invalid snapshot is ignored. Republish the local valid state
+        // at its current revision so the server cache replaces the poison
+        // without making a stale device look newer than its peers.
+        healRejectedSnapshot() {
+          if (!this.syncReady || this.state.rev <= 0) return;
+          const now = Date.now();
+          if (now - this.rejectedAt < REJECT_HEAL_INTERVAL_MS) return;
+          this.rejectedAt = now;
+          this.publish();
+        },
+
         // Whole-state last-write-wins: higher rev, then exact snapshot content.
         applyRemote(data) {
           if (!data || typeof data !== 'object') return;
-          if (!Array.isArray(data.people) || !Array.isArray(data.transactions)) return;
           if (
             typeof data.ledgerKey === 'string' &&
             data.ledgerKey &&
             data.ledgerKey !== this.syncKey
           ) {
+            return;
+          }
+
+          if (!isValidSnapshot(data)) {
+            this.receivedRemote = true;
+            this.markSyncReady();
+            this.healRejectedSnapshot();
             return;
           }
 
@@ -465,8 +517,8 @@
             rev: this.state.rev,
           });
 
+
           const next = normalizeState(data);
-          // Never adopt a snapshot belonging to another channel.
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
           this.receivedRemote = true;
@@ -580,6 +632,16 @@
             const value = manualByName.get(nameKey(person.name));
             if (value != null) this.form.manual[person.id] = value;
           });
+
+          const includeByName = new Map();
+          people.forEach((person) => {
+            const value = pending.include?.[person.id];
+            if (value != null) includeByName.set(nameKey(person.name), value);
+          });
+          this.formPayerOptions.forEach((person) => {
+            const value = includeByName.get(nameKey(person.name));
+            if (value != null) this.form.include[person.id] = value;
+          });
         },
 
         applyHandoff() {
@@ -627,6 +689,8 @@
           const people = [...this.state.people, ...staged];
           const manual = Object.fromEntries(people.map((person) => [person.id, '0']));
           Object.assign(manual, overrides?.manual || {});
+          const include = Object.fromEntries(people.map((person) => [person.id, false]));
+          Object.assign(include, overrides?.include || {});
 
           this.form = {
             id: null,
@@ -639,6 +703,7 @@
             ...(overrides || {}),
             focusAmount,
             manual,
+            include,
             error: null,
           };
           this.formOpen = true;
@@ -662,6 +727,23 @@
         setMode(mode) {
           if (!this.form || this.form.mode === mode) return;
           this.form.mode = mode;
+          this.form.error = null;
+        },
+
+        setIncluded(personId, included) {
+          if (!this.form || !personId) return;
+          this.form.include[personId] = !!included;
+          this.form.error = null;
+        },
+
+        toggleAllIncluded() {
+          if (!this.form) return;
+          // All checked or partially checked clears the list; only a fully
+          // empty list selects everyone.
+          const included = this.formEqualIncludedCount === 0;
+          this.formPayerOptions.forEach((person) => {
+            this.form.include[person.id] = included;
+          });
           this.form.error = null;
         },
 
@@ -754,6 +836,12 @@
             payerId: form.payerId,
             people: this.formPayerOptions.map((person) => person.id),
             manual: this.formManualMinor,
+            include: Object.fromEntries(
+              this.formPayerOptions.map((person) => [
+                person.id,
+                form.include[person.id] === true,
+              ])
+            ),
           });
           if (result.error) {
             form.error = result.error;
@@ -763,6 +851,11 @@
           const existing = form.id
             ? this.state.transactions.find((transaction) => transaction.id === form.id)
             : null;
+          if (form.id && !existing) {
+            toast.error('This transaction was deleted elsewhere.');
+            this.cancelForm();
+            return;
+          }
           const now = new Date().toISOString();
           const transaction = {
             id: existing?.id || newId('t'),
@@ -790,6 +883,15 @@
         },
 
         editTransaction(transaction) {
+          // An even split stores only people with a share, so the checkbox
+          // state restores from those shares; legacy non-payer records load as
+          // `equal` with the payer absent, which reads back as unchecked.
+          const include = Object.fromEntries(
+            this.state.people.map((person) => [
+              person.id,
+              transaction.mode !== 'equal' || (transaction.shares[person.id] || 0) > 0,
+            ])
+          );
           const manual = Object.fromEntries(
             this.state.people.map((person) => [
               person.id,
@@ -806,6 +908,7 @@
             amount: String(fromMinor(transaction.amount)),
             mode: transaction.mode,
             manual,
+            include,
           });
         },
 
@@ -1174,8 +1277,9 @@
             }));
 
             if (this.formOpen) {
-              this.state.people.forEach((person) => {
+              this.formPayerOptions.forEach((person) => {
                 if (!(person.id in this.form.manual)) this.form.manual[person.id] = '0';
+                if (!(person.id in this.form.include)) this.form.include[person.id] = false;
               });
             }
 

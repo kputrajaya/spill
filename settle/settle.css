@@ -154,6 +154,44 @@
   padding: 0.3rem 0.5rem;
 }
 
+/* Even split: checkbox, name, preview amount. */
+.equal-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.select-all-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--quiet-bg);
+}
+
+.select-all-text {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.equal-row .form-check-input {
+  grid-column: 1;
+  margin: 0;
+  cursor: pointer;
+}
+
+.equal-row .manual-name {
+  grid-column: 2;
+  cursor: pointer;
+}
+
+.equal-amount {
+  grid-column: 3;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tables                                                              */
 /* ------------------------------------------------------------------ */

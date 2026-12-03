@@ -62,7 +62,9 @@
       .map(sanitizeName)
       .filter(Boolean)
       .forEach((name) => names.add(name));
-    return [...names];
+    // The settle roster is capped at 20; trim on entry so the bill can always
+    // be handed off.
+    return [...names].slice(0, MAX_SETTLE_PEOPLE);
   };
 
   // One entry per line; the first standalone amount is used.
@@ -111,9 +113,14 @@
     if (!items.length) return { bill: null, error: null };
 
     const totalCents = totalValue === null ? null : toMinor(totalValue);
+    if (totalCents !== null && !Number.isSafeInteger(totalCents)) {
+      return { bill: null, error: 'Enter a valid total.' };
+    }
 
     const priceCents = items.map(toMinor);
-    if (priceCents.some((cents) => !(cents > 0))) return { bill: null, error: null };
+    if (priceCents.some((cents) => !Number.isSafeInteger(cents) || !(cents > 0))) {
+      return { bill: null, error: null };
+    }
 
     const everyone = people.length
       ? people
@@ -121,6 +128,7 @@
     if (!everyone.length) return { bill: null, error: null };
 
     const subtotalCents = priceCents.reduce((sum, cents) => sum + cents, 0);
+    if (!Number.isSafeInteger(subtotalCents)) return { bill: null, error: null };
     const fee = totalCents === null ? 0 : (totalCents - subtotalCents) / subtotalCents;
     // `roundWhole` only affects display; the split and handoff stay exact.
     const targetTotalCents = totalCents === null ? subtotalCents : totalCents;
