@@ -9,10 +9,18 @@ Spill is a small browser-based bill splitter with two pages:
 
 ## Development
 
-This is a zero-build project. There is no npm package, bundler, or TypeScript setup. Tests run directly with Node:
+This is a zero-build project. There is no npm package, bundler, or TypeScript setup. Browser logic tests run directly with Node:
 
 ```bash
 node tests/spill.test.js
+```
+
+The receipt-scanning function has its own tests, which need the Python dependencies and no API key (the OpenAI client is stubbed):
+
+```bash
+python -m venv C:\Users\HomePC\Envs\spill
+C:\Users\HomePC\Envs\spill\Scripts\python.exe -m pip install -r requirements.txt
+C:\Users\HomePC\Envs\spill\Scripts\python.exe -m unittest discover -s tests -p "test*.py"
 ```
 
 Run the static site locally with:
@@ -41,6 +49,7 @@ The deployed site is hosted on Vercel. `vercel.json` configures `api/upload.py` 
 - `settle/site.js` — settle Alpine component and UI orchestration; imports the ledger and sync modules
 - `settle/settle.css` — settle-page components layered on the shared tokens in `site.css`
 - `tests/spill.test.js` — Node checks for split parsing/calculation, settlement solver, settle ledger math and split modes, handoff validation, remote snapshot validation, storage normalization (including backup on drop), revision ordering, and snapshot receive/rejection/conflicts
+- `tests/test.py` - stdlib `unittest` checks for the receipt function: origin/HOST guards, request guards (key, boundary, length, oversized body, missing file), image format/size limits, downscaling, receipt validation and the stubbed OpenAI success path
 - `site.css` — tokens and components, grouped as: tokens, base, layout, fields, buttons, chips/item rows, tables, responsive
 - `api/upload.py` — Vercel Python function that resizes/grayscales an uploaded receipt, sends it to a vision model with a 30-second timeout, and returns extracted JSON. Requires `HOST`; requests fail closed when it is missing and only same-origin browsers are accepted.
 - `requirements.txt` — pinned Python dependencies for receipt scanning
