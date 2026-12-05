@@ -200,7 +200,8 @@
                 <template x-for="person in state.people" :key="person.id">
                   <td>
                     <span class="payer-badge" title="Paid this transaction"
-                      x-show="transaction.payerId === person.id">P</span>
+                      x-show="transaction.payerId === person.id"
+                      :class="{ 'payer-badge-solo': !shareCell(transaction, person.id) }">P</span>
                     <span x-text="shareCell(transaction, person.id)"></span>
                   </td>
                 </template>

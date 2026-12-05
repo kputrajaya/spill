@@ -82,6 +82,10 @@
   vertical-align: 1px;
 }
 
+.payer-badge-solo {
+  margin-right: 0;
+}
+
 /* Keep page toasts above the mobile home-indicator inset. */
 .toast-stack {
   bottom: calc(1rem + env(safe-area-inset-bottom));

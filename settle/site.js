@@ -1530,7 +1530,7 @@
 
         shareCell(transaction, personId) {
           const cents = Number(transaction.shares?.[personId] || 0);
-          if (transaction.payerId !== personId && cents <= 0) return '';
+          if (cents <= 0) return '';
           return this.formatMinor(cents);
         },
 
