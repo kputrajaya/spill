@@ -41,6 +41,7 @@
     splitEvenly,
     buildShares,
     computeLedger,
+    balanceBoundaryIds,
     computeTransfersFromBalances,
     readHandoff,
     normalizeState,
@@ -121,6 +122,7 @@
           to: names[transfer.toId] || '?',
         })
       ),
+      balanceBoundaryIds: balanceBoundaryIds(state.people, state.transactions),
     };
 
     ledgerViewCache = {
@@ -176,6 +178,10 @@
 
         get transfers() {
           return ledgerViewFor(this.state).transfers;
+        },
+
+        get balanceBoundaries() {
+          return ledgerViewFor(this.state).balanceBoundaryIds;
         },
 
         get sortedTransactions() {
@@ -1472,6 +1478,7 @@
 
           summary += '\r\n\r\nDETAILS\r\n===';
           this.balanceRows.forEach((row) => {
+            if (row.balance === 0) return;
             summary += `\r\n${row.name}`;
             if (row.paid > 0) {
               summary += `\r\n- Paid: ${this.formatAmount(row.paid)}`;

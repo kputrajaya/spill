@@ -185,8 +185,10 @@
             </tr>
           </thead>
           <tbody>
-            <template x-for="transaction in sortedTransactions" :key="transaction.id">
-              <tr class="txn-row" @click="editTransaction(transaction)" title="Edit transaction">
+            <template x-for="(transaction, index) in sortedTransactions" :key="transaction.id">
+              <tr class="txn-row"
+                :class="{ 'txn-period-start': index > 0 && balanceBoundaries.has(transaction.id) }"
+                @click="editTransaction(transaction)" title="Edit transaction">
                 <td class="t-start">
                   <button type="button" class="txn-open" @click.stop="editTransaction(transaction)"
                     :aria-label="`Edit ${transaction.name}`">
@@ -220,8 +222,8 @@
     </section>
 
     <!-- People -->
-    <dialog class="settle-dialog" x-ref="peopleDialog" aria-label="People" tabindex="-1" @click.self="cancelPeople()"
-      @cancel.prevent="cancelPeople()">
+    <dialog class="settle-dialog" x-ref="peopleDialog" aria-label="People" tabindex="-1"
+      @pointerdown.self="$event.button === 0 && cancelPeople()" @cancel.prevent="cancelPeople()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title">People</span>
@@ -271,8 +273,8 @@
     </dialog>
 
     <!-- Ledgers -->
-    <dialog class="settle-dialog" x-ref="ledgerDialog" aria-label="Ledgers" @click.self="cancelLedgers()"
-      @cancel.prevent="cancelLedgers()">
+    <dialog class="settle-dialog" x-ref="ledgerDialog" aria-label="Ledgers"
+      @pointerdown.self="$event.button === 0 && cancelLedgers()" @cancel.prevent="cancelLedgers()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title">Ledgers</span>
@@ -323,7 +325,7 @@
   <!-- Add / edit form -->
   <template x-if="formOpen">
     <dialog class="settle-dialog txn-dialog" x-ref="txnDialog" tabindex="-1" aria-labelledby="txnDialogTitle"
-      @click.self="cancelForm()" @cancel.prevent="cancelForm()">
+      @pointerdown.self="$event.button === 0 && cancelForm()" @cancel.prevent="cancelForm()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title" id="txnDialogTitle" tabindex="-1"

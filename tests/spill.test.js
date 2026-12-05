@@ -29,6 +29,7 @@ const {
   splitEvenly,
   buildShares,
   computeLedger,
+  balanceBoundaryIds,
   computeTransfers,
   readHandoff,
   normalizeState,
@@ -417,6 +418,50 @@ test('decimal cents settle cleanly', () => {
 
 test('zero balances make no transfers', () => {
   assert.deepEqual(settleBalances([0, 0, 0]), []);
+});
+
+test('balance boundaries mark periods that clear to zero', () => {
+  const people = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  const transaction = (id, payerId, amount, shares, createdAt) => ({
+    id,
+    payerId,
+    amount,
+    shares,
+    createdAt,
+  });
+  const transactions = [
+    transaction('t1', 'a', 100, { a: 50, b: 50 }, '2026-01-01T10:00:00.000Z'),
+    transaction('t2', 'b', 50, { a: 50 }, '2026-01-01T11:00:00.000Z'),
+    transaction('t3', 'a', 60, { a: 30, b: 30 }, '2026-01-02T10:00:00.000Z'),
+    transaction('t4', 'a', 100, { a: 100 }, '2026-01-02T11:00:00.000Z'),
+  ];
+
+  assert.deepEqual([...balanceBoundaryIds(people, transactions)], ['t2']);
+});
+
+test('balance boundaries treat same-timestamp batches as one', () => {
+  const people = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  const transaction = (id, payerId, amount, shares, createdAt) => ({
+    id,
+    payerId,
+    amount,
+    shares,
+    createdAt,
+  });
+  const transactions = [
+    transaction('t1', 'a', 100, { a: 50, b: 50 }, '2026-01-01T10:00:00.000Z'),
+    transaction('t2', 'b', 30, { a: 30 }, '2026-01-01T11:00:00.000Z'),
+    transaction('t3', 'b', 20, { a: 20 }, '2026-01-01T11:00:00.000Z'),
+    transaction('t4', 'a', 40, { a: 20, b: 20 }, '2026-01-02T10:00:00.000Z'),
+  ];
+
+  assert.deepEqual([...balanceBoundaryIds(people, transactions)], ['t2']);
 });
 
 test('exact solver matches brute force on deterministic cases', () => {

@@ -215,6 +215,62 @@
     return { paid, spent, balances };
   };
 
+  // Ids of the first-displayed transaction in each timestamp group after which
+  // every current person's running balance is zero again. Newest-first lists
+  // keep insertion order inside a timestamp group, so the first id is the row
+  // that gets the divider. Zero-net groups while already settled add nothing.
+  const balanceBoundaryIds = (people = [], transactions = []) => {
+    const ids = people.map((person) => person.id);
+    if (!ids.length) return new Set();
+
+    const paid = Object.fromEntries(ids.map((id) => [id, 0]));
+    const spent = Object.fromEntries(ids.map((id) => [id, 0]));
+    const ordered = transactions
+      .map((transaction, index) => ({ transaction, index }))
+      .sort(
+        (a, b) =>
+          compareText(
+            String(a.transaction.createdAt),
+            String(b.transaction.createdAt)
+          ) || a.index - b.index
+      );
+
+    const boundaries = new Set();
+    let active = false;
+    let start = 0;
+
+    while (start < ordered.length) {
+      const timestamp = String(ordered[start].transaction.createdAt);
+      let end = start;
+      while (end < ordered.length) {
+        const transaction = ordered[end].transaction;
+        if (String(transaction.createdAt) !== timestamp) break;
+
+        if (Object.prototype.hasOwnProperty.call(paid, transaction.payerId)) {
+          const amount = Number(transaction.amount);
+          if (Number.isSafeInteger(amount) && amount > 0) {
+            paid[transaction.payerId] += amount;
+
+            Object.entries(transaction.shares || {}).forEach(([id, value]) => {
+              if (!Object.prototype.hasOwnProperty.call(spent, id)) return;
+              const cents = Number(value);
+              if (Number.isSafeInteger(cents) && cents > 0) spent[id] += cents;
+            });
+          }
+        }
+
+        end += 1;
+      }
+
+      const settled = ids.every((id) => paid[id] - spent[id] === 0);
+      if (settled && active) boundaries.add(ordered[start].transaction.id);
+      active = !settled;
+      start = end;
+    }
+
+    return boundaries;
+  };
+
   const computeTransfersFromBalances = (people = [], balances = {}) => {
     const ids = people.map((person) => person.id);
     const values = ids.map((id) => fromMinor(balances[id] || 0));
@@ -601,6 +657,7 @@
     splitEvenly,
     buildShares,
     computeLedger,
+    balanceBoundaryIds,
     computeTransfers,
     computeTransfersFromBalances,
     readHandoff,
