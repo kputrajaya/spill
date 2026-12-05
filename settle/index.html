@@ -185,9 +185,9 @@
             </tr>
           </thead>
           <tbody>
-            <template x-for="(transaction, index) in sortedTransactions" :key="transaction.id">
+            <template x-for="transaction in sortedTransactions" :key="transaction.id">
               <tr class="txn-row"
-                :class="{ 'txn-period-start': index > 0 && balanceBoundaries.has(transaction.id) }"
+                :class="{ 'txn-period-end': balanceBoundariesBefore.has(transaction.id) }"
                 @click="editTransaction(transaction)" title="Edit transaction">
                 <td class="t-start">
                   <button type="button" class="txn-open" @click.stop="editTransaction(transaction)"

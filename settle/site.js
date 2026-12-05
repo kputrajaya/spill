@@ -107,6 +107,23 @@
     const names = Object.fromEntries(
       state.people.map((person) => [person.id, person.name])
     );
+    const sortedTransactions = state.transactions
+      .slice()
+      .sort((a, b) =>
+        compareText(String(b.createdAt), String(a.createdAt))
+      );
+    const balanceBoundaries = balanceBoundaryIds(
+      state.people,
+      state.transactions
+    );
+    // The divider is the bottom border of the row directly above the first row
+    // of the cleared timestamp group, so it never fights the next row's border.
+    const balanceBoundariesBefore = new Set();
+    sortedTransactions.forEach((transaction, index) => {
+      if (index > 0 && balanceBoundaries.has(transaction.id)) {
+        balanceBoundariesBefore.add(sortedTransactions[index - 1].id);
+      }
+    });
     const view = {
       balanceRows: state.people.map((person) => ({
         id: person.id,
@@ -122,7 +139,8 @@
           to: names[transfer.toId] || '?',
         })
       ),
-      balanceBoundaryIds: balanceBoundaryIds(state.people, state.transactions),
+      sortedTransactions,
+      balanceBoundaryBeforeIds: balanceBoundariesBefore,
     };
 
     ledgerViewCache = {
@@ -180,14 +198,12 @@
           return ledgerViewFor(this.state).transfers;
         },
 
-        get balanceBoundaries() {
-          return ledgerViewFor(this.state).balanceBoundaryIds;
+        get balanceBoundariesBefore() {
+          return ledgerViewFor(this.state).balanceBoundaryBeforeIds;
         },
 
         get sortedTransactions() {
-          return this.state.transactions
-            .slice()
-            .sort((a, b) => compareText(String(b.createdAt), String(a.createdAt)));
+          return ledgerViewFor(this.state).sortedTransactions;
         },
 
         get transactionWarning() {

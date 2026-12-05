@@ -35,8 +35,8 @@
 .txn-row {
   cursor: pointer;
 }
-.tbl-transactions .txn-period-start td {
-  border-top: 2px solid var(--accent-bg);
+.tbl-transactions .txn-period-end td {
+  border-bottom: 1px solid var(--accent-bg);
 }
 .txn-open {
   display: block;
