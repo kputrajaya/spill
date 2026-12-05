@@ -17,6 +17,11 @@
   color: var(--ink);
 }
 
+.tbl .t-strong.is-zero {
+  background: transparent;
+  color: var(--ink);
+}
+
 .head-actions {
   display: flex;
   flex-wrap: wrap;
@@ -29,9 +34,6 @@
 
 .txn-row {
   cursor: pointer;
-}
-.txn-row:focus-within {
-  background: var(--stack-bg);
 }
 .txn-open {
   display: block;

@@ -85,7 +85,8 @@
             <tr>
               <th scope="row" class="t-start">Balance</th>
               <template x-for="row in balanceRows" :key="row.id">
-                <td class="t-strong" :class="{ 'is-positive': row.balance > 0, 'is-negative': row.balance < 0 }"
+                <td class="t-strong"
+                  :class="{ 'is-positive': row.balance > 0, 'is-negative': row.balance < 0, 'is-zero': row.balance === 0 }"
                   x-text="formatAmount(row.balance)"></td>
               </template>
             </tr>

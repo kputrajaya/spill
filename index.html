@@ -75,13 +75,13 @@
             <div class="item-chips-list">
               <template x-for="row in chipRows" :key="row.key">
                 <div class="item-chips">
-                  <button type="button" class="chip" x-show="!row.placeholder"
+                  <button type="button" class="chip" tabindex="-1" x-show="!row.placeholder"
                     :class="{ 'is-on': !row.placeholder && row.shareCount === 0 }" @click="shareEveryone(row.index)"
                     aria-label="Shared by everyone" :aria-pressed="!row.placeholder && row.shareCount === 0">
                     All
                   </button>
                   <template x-for="person in sortedPeople" :key="person">
-                    <button type="button" class="chip" x-show="!row.placeholder"
+                    <button type="button" class="chip" tabindex="-1" x-show="!row.placeholder"
                       :class="{ 'is-on': row.shares[person] > 0 }" @click="cycleShare(row.index, person)"
                       :aria-pressed="row.shares[person] > 0">
                       <span x-text="person"></span>
