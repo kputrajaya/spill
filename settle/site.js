@@ -990,7 +990,7 @@
         recordSettlement(transfer, amount, createdAt) {
           this.state.transactions.push({
             id: newId('t'),
-            name: 'Settlement Payment',
+            name: '(Settlement)',
             payerId: transfer.fromId,
             amount,
             mode: 'manual',
