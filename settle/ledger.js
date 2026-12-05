@@ -35,6 +35,24 @@
   const newId = (prefix) =>
     `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
+  // Person ids are ledger-local, so four base36 chars is plenty for a roster
+  // capped at 25. Creation retries instead of trusting the odds.
+  const PERSON_ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
+  const randomPersonId = () => {
+    let id = 'p_';
+    for (let i = 0; i < 4; i++) {
+      id += PERSON_ID_ALPHABET[Math.floor(Math.random() * PERSON_ID_ALPHABET.length)];
+    }
+    return id;
+  };
+  const newPersonId = (usedIds = [], makeId = randomPersonId) => {
+    const used = new Set(usedIds);
+    for (;;) {
+      const id = makeId();
+      if (!used.has(id)) return id;
+    }
+  };
+
   const cleanPersonName = (value) =>
     String(value == null ? '' : value)
       .replace(/\s+/g, ' ')
@@ -645,6 +663,7 @@
     MAX_REV,
     DEFAULT_TRANSACTION_NAME,
     newId,
+    newPersonId,
     cleanPersonName,
     cleanTransactionName,
     nameKey,

@@ -174,7 +174,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Preserve newly generated share links when changing input or URL state handling. Legacy `total`/`items` links are intentionally unsupported.
 - Preserve the `from=split&t=…&p=…&a=…` handoff contract and validate it as untrusted input.
 - Publish only the persisted settle state through PubSub; never sync form drafts or People/Ledgers dialog drafts. Validate and normalize remote snapshots before comparing them by `rev`, and never publish before the first snapshot has been read. Treat sync keys as shared secrets, not authentication.
-- Treat transaction IDs and participant IDs as stable. Rename display names only; never key stored transactions by name.
+- Treat transaction IDs and participant IDs as stable. Rename display names only; never key stored transactions by name. New participant IDs are `p_` plus four base36 chars, collision-checked against the saved, staged, and draft roster; transaction IDs stay longer because there is no transaction cap.
 - Bump the settle ledger `rev` on every committed user mutation and on an equal-revision conflict winner. Never bump it on normal receive, normalization, or render, or the LWW merge will loop. Treat revisions above `MAX_REV` as generation 0; do not let a corrupt or hostile counter win forever.
 - Keep ledger storage keyed by the full sync key in `spill:settle:ledger:<key>`. Never store more than one ledger in a bucket or use the active key as the only copy. Enforce the 10-ledger cap on `Add new` / `Duplicate selected` and unknown joins.
 - Show only the first 6 chars in the UI. Use the full key for storage, URLs, and PubSub; extend the display prefix only on collision.

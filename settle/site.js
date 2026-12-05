@@ -30,6 +30,7 @@
     MAX_PEOPLE,
     DEFAULT_TRANSACTION_NAME,
     newId,
+    newPersonId,
     cleanPersonName,
     cleanTransactionName,
     nameKey,
@@ -603,7 +604,12 @@
           const handoff = payload.people.map(({ name, amount }) => {
             let person = byName.get(nameKey(name));
             if (!person) {
-              person = { id: newId('p'), name: cleanPersonName(name) };
+              person = {
+                id: newPersonId(
+                  [...this.state.people, ...staged].map((entry) => entry.id)
+                ),
+                name: cleanPersonName(name),
+              };
               staged.push(person);
               byName.set(nameKey(person.name), person);
             }
@@ -1398,7 +1404,10 @@
             return;
           }
 
-          this.settingsDraft.push({ id: newId('p'), name: '' });
+          this.settingsDraft.push({
+            id: newPersonId(this.settingsDraft.map((person) => person.id)),
+            name: '',
+          });
           this.settingsError = '';
           this.$nextTick(() => {
             const inputs = this.$refs.peopleDialog?.querySelectorAll(

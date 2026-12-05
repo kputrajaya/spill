@@ -26,6 +26,7 @@ const {
 const {
   cleanPersonName,
   cleanTransactionName,
+  newPersonId,
   splitEvenly,
   buildShares,
   computeLedger,
@@ -1153,6 +1154,17 @@ test('normalizeLedgerIndex dedupes, caps, and picks an active ledger', () => {
 
   assert.deepEqual(normalizeLedgerIndex(null), { active: '', ledgers: [] });
   assert.deepEqual(normalizeLedgerIndex('bad'), { active: '', ledgers: [] });
+});
+
+test('newPersonId uses four chars and retries collisions', () => {
+  const sequence = ['p_aaaa', 'p_bbbb'];
+  let index = 0;
+  assert.equal(
+    newPersonId(['p_aaaa'], () => sequence[index++]),
+    'p_bbbb'
+  );
+  assert.equal(index, 2);
+  assert.match(newPersonId(), /^p_[0-9a-z]{4}$/);
 });
 
 test('shortLedgerId uses six chars and extends on collision', () => {
