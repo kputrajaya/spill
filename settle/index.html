@@ -198,11 +198,14 @@
                 </td>
                 <td x-text="formatMinor(transaction.amount)"></td>
                 <template x-for="person in state.people" :key="person.id">
-                  <td>
-                    <span class="payer-badge" title="Paid this transaction"
-                      x-show="transaction.payerId === person.id"
-                      :class="{ 'payer-badge-solo': !shareCell(transaction, person.id) }">P</span>
-                    <span x-text="shareCell(transaction, person.id)"></span>
+                  <td class="txn-person-cell"
+                    :class="{ 'txn-payer-cell': transaction.payerId === person.id }">
+                    <div class="txn-person-inner">
+                      <span class="payer-mark" title="Paid this transaction" role="img"
+                        aria-label="Paid this transaction"
+                        x-show="transaction.payerId === person.id">Paid</span>
+                      <span class="txn-share" x-text="shareCell(transaction, person.id)"></span>
+                    </div>
                   </td>
                 </template>
                 <td>

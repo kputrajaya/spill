@@ -69,21 +69,34 @@
   color: var(--muted);
 }
 
-.payer-badge {
+.payer-mark {
   display: inline-block;
-  margin-right: 0.25rem;
-  padding: 0.02rem 0.38rem;
-  border-radius: 999px;
-  background: var(--ink);
-  color: #fff;
-  font-size: 0.55rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  vertical-align: 1px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  align-self: center;
+  font-size: 0.5rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--accent-bg-hover);
 }
 
-.payer-badge-solo {
-  margin-right: 0;
+/* Payer mark pins left, share amount stays right-aligned. */
+.txn-person-inner {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+
+.txn-share {
+  margin-left: auto;
+}
+
+/* Soft-yellow tint marks who paid this transaction at a glance. */
+.txn-payer-cell {
+  background: var(--stack-bg);
+  color: var(--ink);
 }
 
 /* Keep page toasts above the mobile home-indicator inset. */
