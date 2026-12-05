@@ -156,7 +156,8 @@
     <section class="surface">
       <div class="section-head">
         <span class="section-title">Transactions</span>
-        <button class="btn btn-accent btn-sm" type="button" x-show="canAddTransaction" @click="startAdd()">
+        <button class="btn btn-accent btn-sm" type="button" x-ref="txnAddBtn" x-show="canAddTransaction"
+          @click="startAdd()">
           Add new
         </button>
       </div>
@@ -171,7 +172,7 @@
       </p>
 
       <div class="table-wrap" x-show="state.transactions.length">
-        <table class="tbl tbl-transactions">
+        <table class="tbl tbl-transactions" x-ref="txnTable">
           <thead>
             <tr>
               <th scope="col" class="t-start">Label</th>
@@ -186,8 +187,11 @@
             <template x-for="transaction in sortedTransactions" :key="transaction.id">
               <tr class="txn-row" @click="editTransaction(transaction)" title="Edit transaction">
                 <td class="t-start">
-                  <span x-text="transaction.name"></span>
-                  <span class="txn-date" x-text="formatDate(transaction.createdAt)"></span>
+                  <button type="button" class="txn-open" @click.stop="editTransaction(transaction)"
+                    :aria-label="`Edit ${transaction.name}`">
+                    <span x-text="transaction.name"></span>
+                    <span class="txn-date" x-text="formatDate(transaction.createdAt)"></span>
+                  </button>
                 </td>
                 <td x-text="formatMinor(transaction.amount)"></td>
                 <template x-for="person in state.people" :key="person.id">
@@ -225,26 +229,42 @@
         <p class="help">Used for all transactions in this ledger.</p>
 
         <div class="settings-list">
-          <template x-for="person in settingsDraft" :key="person.id">
+          <template x-for="(person, index) in settingsDraft" :key="person.id">
             <div class="settings-row">
-              <input class="form-control" type="text" maxlength="24" aria-label="Person name" x-model="person.name" />
-              <button class="btn-x" type="button" title="Remove person" aria-label="Remove person"
-                @click="removeDraftPerson(person)">
-                &times;
-              </button>
+              <input class="form-control" type="text" maxlength="24" aria-label="Person name" enterkeyhint="next"
+                x-model="person.name" @keydown.enter="onPersonEnter($event, person, index)" />
+              <div class="d-flex align-items-center gap-1">
+                <button class="btn-x" type="button" title="Move up" :aria-disabled="index === 0"
+                  :aria-label="`Move ${person.name || 'person'} up`" :data-move-id="person.id"
+                  data-move-dir="up" @click="movePerson(index, -1, 'up')">
+                  &uarr;
+                </button>
+                <button class="btn-x" type="button" title="Move down"
+                  :aria-disabled="index === settingsDraft.length - 1"
+                  :aria-label="`Move ${person.name || 'person'} down`" :data-move-id="person.id"
+                  data-move-dir="down" @click="movePerson(index, 1, 'down')">
+                  &darr;
+                </button>
+                <button class="btn-x" type="button" title="Remove person" aria-label="Remove person"
+                  @click="removeDraftPerson(person)">
+                  &times;
+                </button>
+              </div>
             </div>
           </template>
         </div>
 
         <div class="settings-add">
-          <button class="btn btn-quiet btn-sm" type="button" @click="addDraftPerson()">Add new</button>
+          <button class="btn btn-quiet btn-sm" type="button" x-ref="peopleAddBtn"
+            @click="addDraftPerson()">Add new</button>
         </div>
 
         <p class="help help-warn form-error" x-show="settingsError" x-text="settingsError" role="alert"></p>
+        <p class="visually-hidden" role="status" aria-live="polite" x-text="peopleAnnouncement"></p>
 
         <div class="dialog-actions">
           <button class="btn btn-quiet" type="button" @click="cancelPeople()">Cancel</button>
-          <button class="btn btn-accent" type="button" @click="closePeople()">Save</button>
+          <button class="btn btn-accent" type="button" x-ref="peopleSaveBtn" @click="closePeople()">Save</button>
         </div>
       </div>
     </dialog>
@@ -284,7 +304,8 @@
         </div>
 
         <div class="d-flex flex-wrap gap-2 mt-2">
-          <button class="btn btn-quiet btn-sm" type="button" @click="addDraftLedger(false)">Add new</button>
+          <button class="btn btn-quiet btn-sm" type="button" x-ref="ledgerAddBtn"
+            @click="addDraftLedger(false)">Add new</button>
           <button class="btn btn-quiet btn-sm" type="button" @click="addDraftLedger(true)">Duplicate selected</button>
         </div>
 
@@ -312,14 +333,16 @@
         <div class="field-block">
           <label class="field-label" for="txnAmount">Amount</label>
           <input id="txnAmount" x-ref="amountInput" class="form-control" type="text" inputmode="decimal"
-            autocomplete="off" placeholder="100000" x-model="form.amount" @input="form.error = null"
+            autocomplete="off" enterkeyhint="done" placeholder="100000" x-model="form.amount"
+            @input="form.error = null" @keydown.enter="onFormEnter($event)"
             x-effect="$el.toggleAttribute('autofocus', !!form?.focusAmount)"
             :aria-invalid="!!form.amount && !(formAmountMinor > 0)" />
         </div>
 
         <div class="field-block">
           <label class="field-label" for="txnPayer">Who paid?</label>
-          <select id="txnPayer" class="form-select" x-model="form.payerId" @change="form.error = null">
+          <select id="txnPayer" x-ref="payerSelect" class="form-select" x-model="form.payerId"
+            @change="form.error = null">
             <option value="" disabled hidden>Pick someone</option>
             <template x-for="person in formPayerOptions" :key="person.id">
               <option :value="person.id" x-text="person.name"></option>
@@ -329,8 +352,8 @@
 
         <div class="field-block">
           <label class="field-label" for="txnName">Label (optional)</label>
-          <input id="txnName" class="form-control" type="text" maxlength="40" placeholder="Bill"
-            x-model="form.name" @input="form.error = null" />
+          <input id="txnName" class="form-control" type="text" maxlength="40" enterkeyhint="done" placeholder="Bill"
+            x-model="form.name" @input="form.error = null" @keydown.enter="onFormEnter($event)" />
         </div>
 
         <div class="field-block">
@@ -351,7 +374,8 @@
         <div class="field-block" x-show="form.mode === 'equal'">
           <div class="manual-list">
             <label class="manual-row equal-row select-all-row">
-              <input class="form-check-input" type="checkbox" @change="toggleAllIncluded()"
+              <input class="form-check-input" type="checkbox" x-ref="equalSelectAll"
+                @change="toggleAllIncluded()"
                 x-effect="$el.checked = formEqualAllChecked; $el.indeterminate = formEqualIncludedCount > 0 && !formEqualAllChecked"
                 aria-label="Select all people" />
               <span class="manual-name select-all-text">Select all</span>
@@ -386,7 +410,8 @@
                   @click="row.action === 'clear' ? clearManual(row.person.id) : fillRemaining(row.person.id)"
                   x-text="row.action === 'clear' ? 'Clear' : 'Fill'"></button>
                 <input :id="`manual-${row.person.id}`" class="form-control" type="text" inputmode="decimal"
-                  placeholder="0" x-model="form.manual[row.person.id]" @input="form.error = null" />
+                  enterkeyhint="next" placeholder="0" x-model="form.manual[row.person.id]"
+                  @input="form.error = null" @keydown.enter="onManualEnter($event, row.person.id)" />
               </div>
             </template>
           </div>

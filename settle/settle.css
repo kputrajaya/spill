@@ -30,6 +30,25 @@
 .txn-row {
   cursor: pointer;
 }
+.txn-row:focus-within {
+  background: var(--stack-bg);
+}
+.txn-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.txn-open:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 
 .txn-actions {
   display: flex;
@@ -277,6 +296,11 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem;
+}
+
+.btn-x[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .ledger-choice {

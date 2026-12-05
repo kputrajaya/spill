@@ -154,6 +154,7 @@
         settingsDraft: [],
         settingsBase: [],
         settingsError: '',
+        peopleAnnouncement: '',
         settingsLedgers: [],
         settingsLedgerStates: {},
         settingsLedgerKey: '',
@@ -882,6 +883,56 @@
           this.cancelForm();
         },
 
+        onFormEnter(event) {
+          if (event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+
+          if (this.formCanSave) {
+            this.saveTransaction();
+            return;
+          }
+
+          const amount = this.formAmountMinor;
+          if (!Number.isSafeInteger(amount) || amount <= 0) {
+            event.target.blur();
+            return;
+          }
+
+          const payerSet = this.formPayerOptions.some(
+            (person) => person.id === this.form.payerId
+          );
+          if (!payerSet) {
+            this.$refs.payerSelect?.focus();
+            return;
+          }
+
+          if (
+            this.form.mode === 'equal' &&
+            !this.formEqualRows.some((row) => row.included)
+          ) {
+            this.form.error = 'Pick at least one person.';
+            this.$refs.equalSelectAll?.focus();
+            return;
+          }
+
+          event.target.blur();
+        },
+
+        onManualEnter(event, personId) {
+          if (event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          const rows = this.manualRows;
+          const index = rows.findIndex((row) => row.person.id === personId);
+          const next = index >= 0 ? rows[index + 1] : null;
+          if (next) {
+            const input = document.getElementById(`manual-${next.person.id}`);
+            input?.focus();
+            input?.select();
+            return;
+          }
+          this.onFormEnter(event);
+        },
+
         editTransaction(transaction) {
           // An even split stores only people with a share, so the checkbox
           // state restores from those shares; legacy non-payer records load as
@@ -914,6 +965,9 @@
 
         deleteTransaction(transaction) {
           if (!confirm(`Delete "${transaction.name}"?`)) return;
+          const rowIndex = this.sortedTransactions.findIndex(
+            (entry) => entry.id === transaction.id
+          );
           const index = this.state.transactions.findIndex(
             (entry) => entry.id === transaction.id
           );
@@ -922,6 +976,15 @@
           this.touch();
           if (this.form?.id === transaction.id) this.cancelForm();
           toast.success('Transaction deleted.');
+
+          this.$nextTick(() => {
+            const buttons = this.$refs.txnTable?.querySelectorAll('.txn-actions .btn-x');
+            if (buttons?.length) {
+              buttons[Math.min(Math.max(rowIndex, 0), buttons.length - 1)]?.focus();
+            } else {
+              this.$refs.txnAddBtn?.focus();
+            }
+          });
         },
 
         recordSettlement(transfer, amount, createdAt) {
@@ -997,6 +1060,7 @@
           }));
           this.settingsDraft = this.state.people.map((person) => ({ ...person }));
           this.settingsError = '';
+          this.peopleAnnouncement = '';
           this.$nextTick(() => {
             const dialog = this.$refs.peopleDialog;
             dialog?.showModal();
@@ -1008,6 +1072,7 @@
           this.settingsBase = [];
           this.settingsDraft = [];
           this.settingsError = '';
+          this.peopleAnnouncement = '';
         },
 
         closePeople() {
@@ -1121,6 +1186,9 @@
             return;
           }
 
+          const index = this.settingsLedgers.findIndex(
+            (entry) => entry.key === key
+          );
           const states = { ...this.settingsLedgerStates };
           delete states[key];
           this.settingsLedgerStates = states;
@@ -1132,6 +1200,18 @@
             this.settingsLedgerKey = this.fallbackLedgerKey();
           }
           this.ledgerError = '';
+
+          this.$nextTick(() => {
+            const radios = this.$refs.ledgerDialog?.querySelectorAll(
+              'input[name="ledger"]'
+            );
+            if (radios?.length) {
+              const target = radios[Math.min(Math.max(index, 0), radios.length - 1)];
+              target?.focus();
+            } else {
+              this.$refs.ledgerAddBtn?.focus();
+            }
+          });
         },
 
         // Prefer the ledger that is still open; otherwise the most recently
@@ -1306,6 +1386,46 @@
           });
         },
 
+        onPersonEnter(event, person, index) {
+          if (event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+
+          if (person.name.trim()) {
+            this.addDraftPerson();
+            return;
+          }
+
+          if (index === this.settingsDraft.length - 1) {
+            this.settingsDraft = this.settingsDraft.filter((entry) => entry.id !== person.id);
+          }
+          this.settingsError = '';
+          this.$refs.peopleSaveBtn?.focus();
+        },
+
+        movePerson(index, delta, direction) {
+          const next = index + delta;
+          if (next < 0 || next >= this.settingsDraft.length) return;
+
+          const [person] = this.settingsDraft.splice(index, 1);
+          this.settingsDraft.splice(next, 0, person);
+          this.settingsError = '';
+          const label = person.name.trim() || 'Person';
+          this.peopleAnnouncement = `${label} moved to position ${next + 1} of ${this.settingsDraft.length}.`;
+
+          this.$nextTick(() => {
+            const buttons = Array.from(
+              this.$refs.peopleDialog?.querySelectorAll('[data-move-id]') || []
+            );
+            buttons
+              .find(
+                (button) =>
+                  button.dataset.moveId === person.id &&
+                  button.dataset.moveDir === direction
+              )
+              ?.focus();
+          });
+        },
+
         removeDraftPerson(person) {
           const usedBy = this.transactionUsage(person.id);
           if (usedBy) {
@@ -1313,10 +1433,26 @@
             return;
           }
 
+          const index = this.settingsDraft.findIndex(
+            (entry) => entry.id === person.id
+          );
           this.settingsDraft = this.settingsDraft.filter(
             (entry) => entry.id !== person.id
           );
           this.settingsError = '';
+
+          this.$nextTick(() => {
+            const inputs = this.$refs.peopleDialog?.querySelectorAll(
+              'input[aria-label="Person name"]'
+            );
+            if (inputs?.length) {
+              const target = inputs[Math.min(Math.max(index, 0), inputs.length - 1)];
+              target?.focus();
+              target?.select?.();
+            } else {
+              this.$refs.peopleAddBtn?.focus();
+            }
+          });
         },
 
         /* ---------------------------- Output -------------------------- */

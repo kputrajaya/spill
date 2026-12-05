@@ -57,7 +57,8 @@
           People
         </label>
         <input id="namesInput" class="form-control" type="text" autocomplete="off" placeholder="JANE JOHN"
-          x-model="nameText" @blur="normalizeNames()" />
+          enterkeyhint="next" x-model="nameText" @blur="normalizeNames()"
+          @keydown.enter="onNamesEnter($event)" />
       </div>
 
       <div class="field-block">
@@ -99,17 +100,18 @@
 
       <div class="field-block">
         <label class="field-label" for="totalInput">
-          Total
+          Total (optional)
         </label>
         <input id="totalInput" class="form-control" type="text" inputmode="decimal" autocomplete="off"
-          placeholder="55000" x-model="totalPaid" :aria-invalid="!!error"
-          :aria-describedby="error ? 'totalError' : null" />
+          enterkeyhint="done" placeholder="55000" x-model="totalPaid" :aria-invalid="!!error"
+          :aria-describedby="error ? 'totalError' : null" @keydown.enter="onTotalEnter($event)" />
         <p id="totalError" class="help help-warn mt-2 mb-0" x-show="error" x-text="error" role="alert"></p>
       </div>
 
       <div class="input-footer">
         <div class="form-check form-switch m-0">
-          <input class="form-check-input" type="checkbox" id="roundWholeInput" x-model="roundWhole" />
+          <input class="form-check-input" type="checkbox" id="roundWholeInput" x-ref="roundWholeInput"
+            x-model="roundWhole" />
           <label class="form-check-label help" for="roundWholeInput">Whole numbers</label>
         </div>
       </div>

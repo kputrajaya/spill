@@ -445,6 +445,19 @@
           if (text !== this.nameText) this.nameText = text;
         },
 
+        onNamesEnter(event) {
+          if (event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          this.normalizeNames();
+          this.$refs.itemsInput?.focus();
+        },
+
+        onTotalEnter(event) {
+          if (event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          this.$refs.roundWholeInput?.focus();
+        },
+
         /* --------------------------- Receipt -------------------------- */
 
         scanReceipt(event) {
