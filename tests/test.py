@@ -128,11 +128,24 @@ class ReceiptValidationTests(unittest.TestCase):
         self.assertEqual(len(cleaned['items'][0]['name']), upload.MAX_RECEIPT_TEXT)
         self.assertIsNone(cleaned['items'][0]['amount'])
 
-    def test_empty_items_allowed(self):
-        self.assertEqual(
-            upload._validated_receipt({'total': None, 'items': []}),
-            {'total': None, 'items': []},
-        )
+    def test_empty_items_rejected(self):
+        with self.assertRaises(ValueError):
+            upload._validated_receipt({'total': None, 'items': []})
+
+    def test_zero_amounts_rejected(self):
+        for total, amount in (
+            ('10', '0'),
+            ('10', '0.00'),
+            ('10', 'Rp 0'),
+            ('0', '10'),
+            ('0.00', '10'),
+        ):
+            with self.subTest(total=total, amount=amount):
+                with self.assertRaises(ValueError):
+                    upload._validated_receipt({
+                        'total': total,
+                        'items': [{'name': 'Coffee', 'amount': amount}],
+                    })
 
 
 class ImageTests(unittest.TestCase):
@@ -279,7 +292,7 @@ class SuccessPathTests(unittest.TestCase):
         client.chat.completions.create.assert_called_once()
 
     def test_code_fenced_receipt_is_parsed(self):
-        payload = {'total': '10', 'items': []}
+        payload = {'total': '10', 'items': [{'name': 'Coffee', 'amount': '10'}]}
         handler, _ = self.call(f"```json\n{json.dumps(payload)}\n```")
         self.assertEqual(handler.status, 200)
         self.assertEqual(json.loads(handler.wfile.getvalue()), payload)

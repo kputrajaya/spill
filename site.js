@@ -267,6 +267,30 @@
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', CONFIG.jpegQuality));
   };
 
+  // Normalize the vision model's receipt payload. Returns null when the scan
+  // did not produce a usable total and at least one positive item.
+  const parseScanResult = (data) => {
+    const totalCents = toMinor(data?.total);
+    if (!Number.isSafeInteger(totalCents) || totalCents <= 0) return null;
+
+    const lines = (Array.isArray(data?.items) ? data.items : [])
+      .map((item) => {
+        const cents = toMinor(item?.amount);
+        if (!Number.isSafeInteger(cents) || cents <= 0) return '';
+        const name = String(item?.name || '')
+          .replace(/[^\w\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return name && name.toLowerCase() !== 'null'
+          ? `${fromMinor(cents)} - ${name}`
+          : `${fromMinor(cents)}`;
+      })
+      .filter(Boolean);
+
+    if (!lines.length) return null;
+    return { total: fromMinor(totalCents), itemText: lines.join('\n') };
+  };
+
   /* ------------------------------------------------------------------ */
   /* Exports                                                            */
   /* ------------------------------------------------------------------ */
@@ -274,6 +298,7 @@
   const spill = {
     parseNumber,
     parseItems,
+    parseScanResult,
     parseNames,
     sanitizeName,
     clampShare,
@@ -488,17 +513,11 @@
               formData.append('file', blob, `${file.name}.res.jpg`);
 
               const response = await fetch('/api/upload', { method: 'POST', body: formData });
-              const data = await response.json();
-              if (!data || !data.total || !data.items) throw new Error();
+              const scanned = parseScanResult(await response.json());
+              if (!scanned) throw new Error();
 
-              this.totalPaid = `${this.exactAmount(data.total)}`;
-              this.itemText = data.items
-                .map((item) => {
-                  const amount = this.exactAmount(item.amount);
-                  const name = (item.name || '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
-                  return name ? `${amount} - ${name}` : `${amount}`;
-                })
-                .join('\n');
+              this.totalPaid = `${scanned.total}`;
+              this.itemText = scanned.itemText;
               this.shares = [];
               toast.success('Receipt scanned. Check the amounts.');
             } catch {
@@ -568,12 +587,6 @@
         },
 
         /* --------------------------- Formatting ----------------------- */
-
-        // Scanned values keep their cents; Whole numbers only affects display.
-        exactAmount(value) {
-          const cents = toMinor(value);
-          return Number.isFinite(cents) ? fromMinor(cents) : 0;
-        },
 
         formatAmount(value, decimals = null) {
           return formatAmount(value, this.roundWhole, decimals);

@@ -55,14 +55,21 @@ def _load_image(image_bytes):
         raise ValueError('Invalid image') from None
 
 
+def _zero_amount(value):
+    digits = [ch for ch in value if ch.isdigit()]
+    return bool(digits) and all(ch == '0' for ch in digits)
+
+
 def _validated_receipt(value):
     if not isinstance(value, dict):
         raise ValueError('Receipt is not an object')
     total = value.get('total')
     if total is not None and not isinstance(total, str):
         raise ValueError('Invalid total')
+    if total is not None and _zero_amount(total):
+        raise ValueError('Invalid total')
     items = value.get('items')
-    if not isinstance(items, list) or len(items) > MAX_RECEIPT_ITEMS:
+    if not isinstance(items, list) or not items or len(items) > MAX_RECEIPT_ITEMS:
         raise ValueError('Invalid items')
 
     cleaned = []
@@ -74,6 +81,8 @@ def _validated_receipt(value):
         if name is not None and not isinstance(name, str):
             raise ValueError('Invalid item name')
         if amount is not None and not isinstance(amount, str):
+            raise ValueError('Invalid item amount')
+        if amount is not None and _zero_amount(amount):
             raise ValueError('Invalid item amount')
         cleaned.append({
             'name': name[:MAX_RECEIPT_TEXT] if name else None,

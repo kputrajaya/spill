@@ -11,6 +11,7 @@ const {
 const {
   parseNumber,
   parseItems,
+  parseScanResult,
   parseNames,
   sanitizeName,
   clampShare,
@@ -148,6 +149,29 @@ test('parseItems skips broken amounts and blank lines', () => {
     [6000, 27500]
   );
   assert.equal(trailing.skipped, 0);
+});
+
+test('parseScanResult rejects scans without a usable total or items', () => {
+  assert.equal(parseScanResult(null), null);
+  assert.equal(parseScanResult({}), null);
+  assert.equal(parseScanResult({ total: '0', items: [{ name: 'X', amount: '1' }] }), null);
+  assert.equal(parseScanResult({ total: '10', items: [] }), null);
+  assert.equal(parseScanResult({ total: '10', items: [{ name: null, amount: null }] }), null);
+  assert.equal(parseScanResult({ total: 'abc', items: [{ name: 'X', amount: '1' }] }), null);
+});
+
+test('parseScanResult drops blank items and literal null names', () => {
+  const scan = parseScanResult({
+    total: '12.50',
+    items: [
+      { name: 'Coffee', amount: '2.50' },
+      { name: null, amount: null },
+      { name: 'null', amount: '5' },
+      { name: 'Tea', amount: '0' },
+    ],
+  });
+
+  assert.deepEqual(scan, { total: 12.5, itemText: '2.5 - Coffee\n5' });
 });
 
 test('parseNames normalizes and deduplicates names in entry order', () => {
