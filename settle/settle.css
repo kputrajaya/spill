@@ -277,7 +277,6 @@
    stick while rows scroll. Short lists never reach the cap. */
 .txn-table-wrap {
   max-height: 80vh;
-  max-height: 80dvh;
   overflow-y: auto;
 }
 
