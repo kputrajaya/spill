@@ -350,6 +350,15 @@ textarea.form-control.list-input {
   color: var(--ink);
 }
 
+/* Disabled accent buttons stay yellow; only the text fades. */
+.btn-accent:disabled,
+.btn-accent:disabled:hover {
+  opacity: 1;
+  background: var(--stack-button);
+  border-color: transparent;
+  color: var(--muted);
+}
+
 .btn-x {
   width: 1.45rem;
   height: 1.45rem;

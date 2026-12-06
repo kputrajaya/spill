@@ -124,15 +124,6 @@
   cursor: not-allowed;
 }
 
-/* Accent buttons stay yellow when disabled; text fades instead. */
-.btn-accent:disabled,
-.btn-accent:disabled:hover {
-  opacity: 1;
-  background: var(--stack-button);
-  border-color: transparent;
-  color: var(--muted);
-}
-
 /* ------------------------------------------------------------------ */
 /* Split modes                                                         */
 /* ------------------------------------------------------------------ */
