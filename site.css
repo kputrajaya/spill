@@ -502,6 +502,11 @@ textarea.form-control.list-input {
   white-space: nowrap;
   border-bottom: 1px solid var(--line);
 }
+/* Vertical rules between columns. */
+.tbl th:not(:last-child),
+.tbl td:not(:last-child) {
+  border-right: 1px solid var(--line);
+}
 .tbl thead th {
   font-size: 0.6rem;
   text-transform: uppercase;

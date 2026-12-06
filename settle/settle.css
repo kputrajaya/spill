@@ -259,7 +259,6 @@
   z-index: 1;
   background: var(--surface);
   background-clip: padding-box;
-  box-shadow: 1px 0 0 var(--line);
 }
 
 .tbl-transactions thead th {
