@@ -244,15 +244,14 @@
   border-bottom: 0;
 }
 
-/* Keep the label column visible while the people columns scroll. Sticky
-   cells need separate borders; collapsed borders repaint incorrectly. */
-.tbl-balances,
+/* Keep the transaction label column visible while the people columns
+   scroll. Sticky cells need separate borders; collapsed borders repaint
+   incorrectly. */
 .tbl-transactions {
   border-collapse: separate;
   border-spacing: 0;
 }
 
-.tbl-balances th:first-child,
 .tbl-transactions th:first-child,
 .tbl-transactions td:first-child {
   position: sticky;
@@ -263,7 +262,6 @@
   box-shadow: 1px 0 0 var(--line);
 }
 
-.tbl-balances thead th:first-child,
 .tbl-transactions thead th:first-child {
   z-index: 2;
 }
