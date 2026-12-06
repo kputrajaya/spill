@@ -40,16 +40,24 @@
         <a class="nav-link" href="/settle/">Go to Settle &rarr;</a>
       </div>
     </header>
-    <input x-ref="receiptInput" type="file" accept="image/*" hidden @change="scanReceipt($event)" />
+    <input x-ref="receiptCamera" type="file" accept="image/*" capture="environment" hidden
+      @change="scanReceipt($event)" />
+    <input x-ref="receiptGallery" type="file" accept="image/*" hidden @change="scanReceipt($event)" />
 
     <!-- Input -->
     <section class="surface">
       <div class="section-head">
         <span class="section-title">Input</span>
-        <button class="btn btn-accent btn-sm" type="button" :disabled="scanning"
-          @click="$refs.receiptInput.click()">
-          <span x-text="scanning ? 'Scanning...' : 'Scan receipt'"></span>
-        </button>
+        <div class="d-flex align-items-center gap-2">
+          <button class="btn btn-accent btn-sm" type="button" :disabled="scanning"
+            aria-label="Scan a receipt with the camera" @click="$refs.receiptCamera.click()">
+            <span x-text="scanning ? 'Scanning...' : 'Camera'"></span>
+          </button>
+          <button class="btn btn-quiet btn-sm" type="button" :disabled="scanning"
+            aria-label="Scan a receipt from photos" @click="$refs.receiptGallery.click()">
+            Gallery
+          </button>
+        </div>
       </div>
 
       <div class="field-block">

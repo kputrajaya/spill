@@ -71,13 +71,13 @@
           </thead>
           <tbody>
             <tr>
-              <th scope="row" class="t-start">Paid</th>
+              <th scope="row" class="t-start" title="Amount you paid out">Debit</th>
               <template x-for="row in balanceRows" :key="row.id">
                 <td x-text="formatAmount(row.paid)"></td>
               </template>
             </tr>
             <tr>
-              <th scope="row" class="t-start">Spent</th>
+              <th scope="row" class="t-start" title="Your share plus settlements received">Credit</th>
               <template x-for="row in balanceRows" :key="row.id">
                 <td x-text="formatAmount(row.spent)"></td>
               </template>

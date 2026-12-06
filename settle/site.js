@@ -1506,10 +1506,10 @@
             if (row.balance === 0) return;
             summary += `\r\n${row.name}`;
             if (row.paid > 0) {
-              summary += `\r\n- Paid: ${this.formatAmount(row.paid)}`;
+              summary += `\r\n- Debit: ${this.formatAmount(row.paid)}`;
             }
             if (row.spent > 0) {
-              summary += `\r\n- Spent: ${this.formatAmount(row.spent)}`;
+              summary += `\r\n- Credit: ${this.formatAmount(row.spent)}`;
             }
             summary += `\r\n- Balance: ${this.formatAmount(row.balance)}`;
           });
