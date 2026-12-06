@@ -137,6 +137,11 @@ body {
   margin-bottom: 0.9rem;
 }
 
+/* The last card does not need a margin above the page edge. */
+.surface:last-child {
+  margin-bottom: 0;
+}
+
 .section-head {
   display: flex;
   align-items: center;
