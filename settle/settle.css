@@ -262,8 +262,22 @@
   box-shadow: 1px 0 0 var(--line);
 }
 
+.tbl-transactions thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+}
+
 .tbl-transactions thead th:first-child {
-  z-index: 2;
+  z-index: 4;
+}
+
+/* Give the transaction table its own vertical viewport so the header can
+   stick while rows scroll. Short lists never reach the cap. */
+.txn-table-wrap {
+  max-height: min(70vh, 40rem);
+  overflow-y: auto;
 }
 
 /* ------------------------------------------------------------------ */
