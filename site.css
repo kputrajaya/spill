@@ -366,6 +366,15 @@ textarea.form-control.list-input {
   color: var(--ink);
 }
 
+/* Split-button caret menu. Bootstrap JS is not loaded, so anchor it here. */
+.scan-menu {
+  top: 100%;
+  right: 0;
+  left: auto;
+  min-width: 8rem;
+  margin-top: 0.3rem;
+}
+
 /* ------------------------------------------------------------------ */
 /* Chips & item rows                                                   */
 /* ------------------------------------------------------------------ */

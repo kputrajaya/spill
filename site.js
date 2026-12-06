@@ -311,6 +311,7 @@
         error: null,
         bill: null,
         scanning: false,
+        scanMenuOpen: false,
         roundWhole: this.$persist(true).as(ROUND_STORAGE_KEY),
 
         // Derived state
@@ -460,7 +461,15 @@
 
         /* --------------------------- Receipt -------------------------- */
 
+        pickReceipt(source) {
+          this.scanMenuOpen = false;
+          const input =
+            source === 'camera' ? this.$refs.receiptCamera : this.$refs.receiptGallery;
+          input?.click();
+        },
+
         scanReceipt(event) {
+          this.scanMenuOpen = false;
           const input = event.target;
           const file = input.files[0];
           input.value = '';
