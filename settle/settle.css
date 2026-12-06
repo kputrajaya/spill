@@ -85,7 +85,7 @@
 /* Payer mark pins left, share amount stays right-aligned. */
 .txn-person-inner {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.3rem;
 }
 
