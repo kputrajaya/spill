@@ -276,7 +276,8 @@
 /* Give the transaction table its own vertical viewport so the header can
    stick while rows scroll. Short lists never reach the cap. */
 .txn-table-wrap {
-  max-height: min(70vh, 40rem);
+  max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
 }
 
