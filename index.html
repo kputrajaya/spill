@@ -48,12 +48,12 @@
     <section class="surface">
       <div class="section-head">
         <span class="section-title">Input</span>
-        <div class="dropdown" @click.outside="scanMenuOpen = false"
+        <div class="dropdown scan-split" @click.outside="scanMenuOpen = false"
           @keydown.escape.window="scanMenuOpen = false">
           <div class="btn-group">
             <button class="btn btn-accent btn-sm" type="button" :disabled="scanning"
               aria-label="Scan a receipt with the camera" @click="pickReceipt('camera')">
-              <span x-text="scanning ? 'Scanning...' : 'Camera'"></span>
+              <span x-text="scanning ? 'Scanning...' : 'Scan receipt'"></span>
             </button>
             <button class="btn btn-accent btn-sm dropdown-toggle dropdown-toggle-split" type="button"
               :disabled="scanning" aria-haspopup="menu" :aria-expanded="scanMenuOpen"
@@ -69,6 +69,12 @@
               </button>
             </li>
           </ul>
+        </div>
+        <div class="scan-single">
+          <button class="btn btn-accent btn-sm" type="button" :disabled="scanning"
+            aria-label="Scan a receipt" @click="pickReceipt('camera')">
+            <span x-text="scanning ? 'Scanning...' : 'Scan receipt'"></span>
+          </button>
         </div>
       </div>
 

@@ -85,7 +85,7 @@ body {
 /* ------------------------------------------------------------------ */
 
 .container {
-  max-width: 960px;
+  max-width: 1366px;
 }
 
 .page {
@@ -373,6 +373,20 @@ textarea.form-control.list-input {
   left: auto;
   min-width: 8rem;
   margin-top: 0.3rem;
+}
+
+/* Desktop browsers ignore capture, so both sources are the same picker. */
+.scan-single {
+  display: none;
+}
+
+@media (pointer: fine) {
+  .scan-split {
+    display: none;
+  }
+  .scan-single {
+    display: block;
+  }
 }
 
 /* ------------------------------------------------------------------ */
