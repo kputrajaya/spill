@@ -137,8 +137,9 @@ body {
   margin-bottom: 0.9rem;
 }
 
-/* The last card does not need a margin above the page edge. */
-.surface:last-child {
+/* The last card does not need a margin above the page edge. Dialogs share
+   the container, so match the last section rather than the last child. */
+.surface:last-of-type {
   margin-bottom: 0;
 }
 
