@@ -263,6 +263,15 @@
   z-index: 4;
 }
 
+/* Button-only action columns take their content width, never extra. */
+.tbl-settle th:last-child,
+.tbl-settle td:last-child,
+.tbl-transactions th:last-child,
+.tbl-transactions td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
 /* Give the transaction table its own vertical viewport so the header can
    stick while rows scroll. Short lists never reach the cap. */
 .txn-table-wrap {
