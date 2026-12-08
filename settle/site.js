@@ -1494,24 +1494,17 @@
             return;
           }
 
-          let summary = 'SETTLEMENT\r\n===';
+          let summary = 'BALANCES\r\n===';
+          this.balanceRows.forEach((row) => {
+            if (row.balance === 0) return;
+            summary += `\r\n${row.name}: ${this.formatAmount(row.balance)}`;
+          });
+
+          summary += '\r\n\r\nSETTLEMENT\r\n===';
           this.transfers.forEach((transfer) => {
             summary += `\r\n${transfer.from} -> ${transfer.to}: ${this.formatAmount(
               transfer.amount
             )}`;
-          });
-
-          summary += '\r\n\r\nDETAILS\r\n===';
-          this.balanceRows.forEach((row) => {
-            if (row.balance === 0) return;
-            summary += `\r\n${row.name}`;
-            if (row.paid > 0) {
-              summary += `\r\n- Debit: ${this.formatAmount(row.paid)}`;
-            }
-            if (row.spent > 0) {
-              summary += `\r\n- Credit: ${this.formatAmount(row.spent)}`;
-            }
-            summary += `\r\n- Balance: ${this.formatAmount(row.balance)}`;
           });
 
           const copied = await copyToClipboard(summary);
