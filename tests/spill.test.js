@@ -109,7 +109,7 @@ test('parseNumber handles thousand and decimal units', () => {
   cases.forEach(([input, expected]) => assert.equal(parseNumber(input), expected, input));
 });
 
-test('parseItems uses only the first amount on each line', () => {
+test('parseItems normalizes the first amount and skips broken or blank lines', () => {
   const result = parseItems(
     [
       '6000',
@@ -127,9 +127,7 @@ test('parseItems uses only the first amount on each line', () => {
     [6000, 6000, 6000, 6000, 6000, 6000, 6000, 6000]
   );
   assert.equal(result.skipped, 0);
-});
 
-test('parseItems skips broken amounts and blank lines', () => {
   const broken = parseItems('6x0j00\n6*0+00');
   assert.deepEqual(broken.items, []);
   assert.equal(broken.skipped, 2);
@@ -151,16 +149,14 @@ test('parseItems skips broken amounts and blank lines', () => {
   assert.equal(trailing.skipped, 0);
 });
 
-test('parseScanResult rejects scans without a usable total or items', () => {
+test('parseScanResult validates totals and drops blank items', () => {
   assert.equal(parseScanResult(null), null);
   assert.equal(parseScanResult({}), null);
   assert.equal(parseScanResult({ total: '0', items: [{ name: 'X', amount: '1' }] }), null);
   assert.equal(parseScanResult({ total: '10', items: [] }), null);
   assert.equal(parseScanResult({ total: '10', items: [{ name: null, amount: null }] }), null);
   assert.equal(parseScanResult({ total: 'abc', items: [{ name: 'X', amount: '1' }] }), null);
-});
 
-test('parseScanResult drops blank items and literal null names', () => {
   const scan = parseScanResult({
     total: '12.50',
     items: [
@@ -170,17 +166,14 @@ test('parseScanResult drops blank items and literal null names', () => {
       { name: 'Tea', amount: '0' },
     ],
   });
-
   assert.deepEqual(scan, { total: 12.5, itemText: '2.5 - Coffee\n5' });
 });
 
-test('parseNames normalizes and deduplicates names in entry order', () => {
+test('parseNames normalizes, deduplicates and caps names', () => {
   assert.deepEqual(parseNames(' ani budi ANI 123 '), ['ANI', 'BUDI']);
   assert.deepEqual(parseNames('budi ani'), ['BUDI', 'ANI']);
   assert.equal(sanitizeName('a-b c'), 'ABC');
-});
 
-test('parseNames keeps at most twenty-five names', () => {
   const names = Array.from({ length: 30 }, (_, index) =>
     String.fromCharCode(65 + Math.floor(index / 26)) +
     String.fromCharCode(65 + (index % 26))
@@ -237,34 +230,21 @@ test('calculateBill honors weighted assignments', () => {
   assert.deepEqual(bill.totals, { PP: 20000, MJ: 10000 });
 });
 
-test('calculateBill rounds to cents when rounding is off', () => {
-  const { bill } = calculateBill({
-    total: '',
-    items: [10000, 10000],
-    people: ['PP', 'MJ', 'AB'],
-    shares: [{}, {}],
-    roundWhole: false,
-  });
+test('calculateBill keeps exact cents regardless of display rounding', () => {
+  for (const roundWhole of [false, true]) {
+    const { bill } = calculateBill({
+      total: '',
+      items: [10000, 10000],
+      people: ['PP', 'MJ', 'AB'],
+      shares: [{}, {}],
+      roundWhole,
+    });
 
-  assert.deepEqual(bill.items[0].shares, { PP: 3333.34, MJ: 3333.33, AB: 3333.33 });
-  assert.deepEqual(bill.items[1].shares, { PP: 3333.33, MJ: 3333.34, AB: 3333.33 });
-  assert.deepEqual(bill.totals, { PP: 6666.67, MJ: 6666.67, AB: 6666.66 });
-  assert.equal(sumCents(bill.totals), sumCents({ total: bill.total }));
-});
-
-test('calculateBill keeps exact cents when display rounding is on', () => {
-  const { bill } = calculateBill({
-    total: '',
-    items: [10000, 10000],
-    people: ['PP', 'MJ', 'AB'],
-    shares: [{}, {}],
-    roundWhole: true,
-  });
-
-  assert.deepEqual(bill.items[0].shares, { PP: 3333.34, MJ: 3333.33, AB: 3333.33 });
-  assert.deepEqual(bill.items[1].shares, { PP: 3333.33, MJ: 3333.34, AB: 3333.33 });
-  assert.deepEqual(bill.totals, { PP: 6666.67, MJ: 6666.67, AB: 6666.66 });
-  assert.equal(sumCents(bill.totals), sumCents({ total: bill.total }));
+    assert.deepEqual(bill.items[0].shares, { PP: 3333.34, MJ: 3333.33, AB: 3333.33 });
+    assert.deepEqual(bill.items[1].shares, { PP: 3333.33, MJ: 3333.34, AB: 3333.33 });
+    assert.deepEqual(bill.totals, { PP: 6666.67, MJ: 6666.67, AB: 6666.66 });
+    assert.equal(sumCents(bill.totals), sumCents({ total: bill.total }));
+  }
   assert.equal(
     calculateBill({
       total: '10000.40',
@@ -324,7 +304,7 @@ test('calculateBill uses the assignment roster when people are absent', () => {
   assert.deepEqual(bill.totals, { PP: 5000, MJ: 5000 });
 });
 
-test('calculateBill handles empty and invalid inputs', () => {
+test('calculateBill handles empty, invalid and unsafe inputs', () => {
   assert.deepEqual(calculateBill({ total: '', items: [] }), { bill: null, error: null });
   assert.deepEqual(calculateBill({ total: '', items: [100], people: [] }), {
     bill: null,
@@ -334,9 +314,7 @@ test('calculateBill handles empty and invalid inputs', () => {
     bill: null,
     error: 'Enter a valid total.',
   });
-});
 
-test('calculateBill validates totals like item prices', () => {
   const valid = calculateBill({
     total: 'Rp 73.150',
     items: [73150],
@@ -355,9 +333,7 @@ test('calculateBill validates totals like item prices', () => {
     calculateBill({ total: 'Rp73.150', items: [73150], people: ['PP'], shares: [{}] }),
     { bill: null, error: 'Enter a valid total.' }
   );
-});
 
-test('calculateBill rejects unsafe amounts instead of producing NaN', () => {
   const huge = '9'.repeat(20);
   assert.deepEqual(
     calculateBill({ total: huge, items: [100], people: ['PP'], shares: [{}] }),
@@ -416,36 +392,28 @@ test('greedy alone is not minimal; exact grouping is', () => {
   assert.equal(transfers.length, 5);
 });
 
-test('one saved bill settles', () => {
-  const transfers = assertSettled([-10000, -20000, 30000], 'one bill');
+test('simple balances settle and zero balances make no transfers', () => {
+  let transfers = assertSettled([-10000, -20000, 30000], 'one bill');
   assert.equal(transfers.length, 2);
-});
 
-test('two stacked bills settle', () => {
-  const transfers = assertSettled([-5000, 5000], 'two bills');
+  transfers = assertSettled([-5000, 5000], 'two bills');
   assert.equal(transfers.length, 1);
   assert.equal(transfers[0].amount, 5000);
-});
 
-test('three stacked bills settle', () => {
-  const transfers = assertSettled([10000, -15000, 5000], 'three bills');
+  transfers = assertSettled([10000, -15000, 5000], 'three bills');
   assert.equal(transfers.length, 2);
   assert.equal(
     transfers.reduce((sum, transfer) => sum + transfer.amount, 0),
     15000
   );
-});
 
-test('decimal cents settle cleanly', () => {
-  const transfers = assertSettled([-33.33, 16.66, 16.67], 'decimal cents');
+  transfers = assertSettled([-33.33, 16.66, 16.67], 'decimal cents');
   assert.equal(transfers.length, 2);
-});
 
-test('zero balances make no transfers', () => {
   assert.deepEqual(settleBalances([0, 0, 0]), []);
 });
 
-test('balance boundaries mark periods that clear to zero', () => {
+test('balance boundaries mark clearing periods and keep same-timestamp batches', () => {
   const people = [
     { id: 'a', name: 'A' },
     { id: 'b', name: 'B' },
@@ -463,30 +431,15 @@ test('balance boundaries mark periods that clear to zero', () => {
     transaction('t3', 'a', 60, { a: 30, b: 30 }, '2026-01-02T10:00:00.000Z'),
     transaction('t4', 'a', 100, { a: 100 }, '2026-01-02T11:00:00.000Z'),
   ];
-
   assert.deepEqual([...balanceBoundaryIds(people, transactions)], ['t2']);
-});
 
-test('balance boundaries treat same-timestamp batches as one', () => {
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
-  const transaction = (id, payerId, amount, shares, createdAt) => ({
-    id,
-    payerId,
-    amount,
-    shares,
-    createdAt,
-  });
-  const transactions = [
+  const batched = [
     transaction('t1', 'a', 100, { a: 50, b: 50 }, '2026-01-01T10:00:00.000Z'),
     transaction('t2', 'b', 30, { a: 30 }, '2026-01-01T11:00:00.000Z'),
     transaction('t3', 'b', 20, { a: 20 }, '2026-01-01T11:00:00.000Z'),
     transaction('t4', 'a', 40, { a: 20, b: 20 }, '2026-01-02T10:00:00.000Z'),
   ];
-
-  assert.deepEqual([...balanceBoundaryIds(people, transactions)], ['t2']);
+  assert.deepEqual([...balanceBoundaryIds(people, batched)], ['t2']);
 });
 
 test('exact solver matches brute force on deterministic cases', () => {
@@ -588,7 +541,7 @@ test('splitEvenly uses largest-remainder cents', () => {
   assert.equal(splitEvenly(100, []), null);
 });
 
-test('equal mode includes the payer', () => {
+test('equal mode includes or excludes people from the split', () => {
   const people = ['you', 'a', 'b'];
   const { shares, error } = buildShares({
     mode: 'equal',
@@ -601,10 +554,7 @@ test('equal mode includes the payer', () => {
   assert.equal(sum(shares), 10000);
   assert.deepEqual(Object.keys(shares), people);
   assert.equal(shares.you, 3334);
-});
 
-test('equal mode can exclude people from the split', () => {
-  const people = ['you', 'a', 'b'];
   const partial = buildShares({
     mode: 'equal',
     amount: 10000,
@@ -854,28 +804,8 @@ test('normalizeState drops malformed transactions but keeps valid ones', () => {
   );
   assert.ok(state.transactions[1].name);
   assert.equal(state.transactions[1].name, 'Bill');
-});
-
-test('legacy non-payer records normalize to an even split', () => {
-  const state = normalizeState({
-    people: [
-      { id: 'you', name: 'You' },
-      { id: 'a', name: 'A' },
-    ],
-    transactions: [
-      {
-        id: 't1',
-        payerId: 'you',
-        amount: 1000,
-        mode: 'owed',
-        shares: { you: 0, a: 1000 },
-      },
-    ],
-  });
-
-  assert.equal(state.transactions.length, 1);
-  assert.equal(state.transactions[0].mode, 'equal');
-  assert.deepEqual(state.transactions[0].shares, { a: 1000 });
+  assert.equal(state.transactions[1].mode, 'equal');
+  assert.deepEqual(state.transactions[1].shares, { a: 1000 });
 });
 
 test('isValidSnapshot accepts legacy shapes and rejects hard corruption', () => {
@@ -961,15 +891,13 @@ test('isValidSnapshot accepts legacy shapes and rejects hard corruption', () => 
   });
 });
 
-test('createState starts empty', () => {
+test('createState and normalizeState handle empty and minimal rosters', () => {
   const state = createState();
   assert.equal(state.rev, 0);
   assert.equal(state.ledgerKey, '');
   assert.deepEqual(state.people, []);
   assert.deepEqual(state.transactions, []);
-});
 
-test('normalizeState allows empty and one-person rosters', () => {
   const empty = normalizeState({ people: [], transactions: [] });
   assert.equal(empty.people.length, 0);
   assert.deepEqual(empty.transactions, []);
@@ -983,7 +911,7 @@ test('normalizeState allows empty and one-person rosters', () => {
   assert.equal(one.people[0].name, 'Ann');
 });
 
-test('normalizeState preserves a valid ledger revision', () => {
+test('normalizeState preserves valid revisions and ledger keys', () => {
   const people = [
     { id: 'a', name: 'A' },
     { id: 'b', name: 'B' },
@@ -1007,13 +935,7 @@ test('normalizeState preserves a valid ledger revision', () => {
     ],
   });
   assert.equal(legacy.rev, 1);
-});
 
-test('normalizeState preserves the ledger key', () => {
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
   assert.equal(
     normalizeState({ ledgerKey: 'chan-1', people, transactions: [] }).ledgerKey,
     'chan-1'
@@ -1286,12 +1208,9 @@ test('cloneLedgerState copies data and changes the key', () => {
   assert.equal(source.people[0].name, 'A');
 });
 
-test('bumpRev keeps a monotonic integer', () => {
+test('absurd revisions lose to any real generation', () => {
   assert.equal(bumpRev({ rev: 5 }), 6);
   assert.equal(bumpRev({}), 1);
-});
-
-test('absurd revisions lose to any real generation', () => {
   const people = [
     { id: 'a', name: 'A' },
     { id: 'b', name: 'B' },
@@ -1372,13 +1291,31 @@ const makeComponent = () => {
   return component;
 };
 
-test('higher remote revision is adopted without republishing', () => {
-  const component = makeComponent();
+test('remote snapshots apply by revision, content and ledger key', () => {
+  let component = makeComponent();
   component.state = snapshot(5, 'A');
   component.applyRemote(snapshot(6, 'Z'));
-
   assert.equal(component.state.rev, 6);
   assert.equal(component.state.people[0].name, 'Z');
+  assert.deepEqual(component.published, []);
+
+  component = makeComponent();
+  component.state = snapshot(5, 'A');
+  component.applyRemote(snapshot(5, 'A'));
+  assert.equal(component.state.rev, 5);
+  assert.deepEqual(component.published, []);
+
+  component = makeComponent();
+  component.state = snapshot(7, 'A');
+  component.applyRemote(snapshot(3, 'Z'));
+  assert.equal(component.state.rev, 7);
+  assert.equal(component.state.people[0].name, 'A');
+  assert.deepEqual(component.published, [{ rev: 7, name: 'A' }]);
+
+  component = makeComponent();
+  component.state = snapshot(5, 'A');
+  component.applyRemote(snapshot(9, 'Z', 'other'));
+  assert.equal(component.state.rev, 5);
   assert.deepEqual(component.published, []);
 });
 
@@ -1408,34 +1345,6 @@ test('equal revisions resolve an order-only conflict', () => {
   assert.equal(local.state.rev, 6);
   assert.equal(local.state.people[0].id, 'b');
   assert.deepEqual(local.published, [{ rev: 6, name: 'B' }]);
-});
-
-test('equal revisions with equal content are left alone', () => {
-  const component = makeComponent();
-  component.state = snapshot(5, 'A');
-  component.applyRemote(snapshot(5, 'A'));
-
-  assert.equal(component.state.rev, 5);
-  assert.deepEqual(component.published, []);
-});
-
-test('a newer local revision republishes over a stale snapshot', () => {
-  const component = makeComponent();
-  component.state = snapshot(7, 'A');
-  component.applyRemote(snapshot(3, 'Z'));
-
-  assert.equal(component.state.rev, 7);
-  assert.equal(component.state.people[0].name, 'A');
-  assert.deepEqual(component.published, [{ rev: 7, name: 'A' }]);
-});
-
-test('snapshots from another ledger key are ignored', () => {
-  const component = makeComponent();
-  component.state = snapshot(5, 'A');
-  component.applyRemote(snapshot(9, 'Z', 'other'));
-
-  assert.equal(component.state.rev, 5);
-  assert.deepEqual(component.published, []);
 });
 
 test('poisoned snapshots are ignored and local republishes at the same rev', () => {
