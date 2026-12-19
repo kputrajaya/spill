@@ -45,7 +45,7 @@ The deployed site is hosted on Vercel. `vercel.json` configures `api/upload.py` 
 - `shared.js` — zero-build shared helpers: shared limits and storage keys, guarded localStorage reads/writes, money parsing/allocation, formatting, timestamps, settlement solver, and browser toast/clipboard utilities. Exposed as `window.SpillCore` in browsers and `module.exports` in Node.
 - `settle/index.html` — settle page markup and Alpine.js bindings
 - `settle/ledger.js` — pure/idempotent settle ledger domain: ids, shares, ledger math, handoff, state validation/canonicalization, per-ledger storage, and sync ordering
-- `settle/sync.js` — PubSub constants, key handling, URL-key fallback, host selection, and sync client creation
+- `settle/sync.js` — PubSub constants, key handling, host selection, and sync client creation
 - `settle/site.js` — settle Alpine component and UI orchestration; imports the ledger and sync modules
 - `settle/settle.css` — settle-page components layered on the shared tokens in `site.css`
 - `tests/spill.test.js` — Node checks for split parsing/calculation, settlement solver, settle ledger math and split modes, handoff validation, remote snapshot validation, storage/snapshot rejection of invalid states, revision ordering, and snapshot receive/rejection/conflicts
@@ -173,6 +173,9 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Preserve newly generated share links when changing input or URL state handling. Legacy `total`/`items` links are intentionally unsupported.
 - Preserve the `from=split&t=…&p=…&a=…` handoff contract and validate it as untrusted input.
 - Publish only the persisted settle state through PubSub; never sync form drafts or People/Ledgers dialog drafts. Validate and normalize remote snapshots with `normalizeState` before comparing them by `rev`, and never publish before the first snapshot has been read. Treat sync keys as shared secrets, not authentication.
+- Treat transport/reconnect delivery as PubSub SDK responsibility; spill only calls `getData`/`setData`/`pub`. Do not add pending-publish queues, connection flags, reconnect timers, or heal republishes in the app.
+- Validate and canonicalize state in one strict `normalizeState()`; no legacy migration, backup, salvage, or index rebuild. Invalid stored state starts fresh; invalid remote snapshots are ignored until a valid publish replaces them.
+- `init()` writes the active key to `?k=` before constructing the PubSub client; `settle/sync.js` does not temporarily mutate the URL.
 - Treat transaction IDs and participant IDs as stable. Rename display names only; never key stored transactions by name. New participant IDs are `p_` plus four base36 chars, collision-checked against the saved, staged, and draft roster; transaction IDs stay longer because there is no transaction cap.
 - Bump the settle ledger `rev` on every committed user mutation and on an equal-revision conflict winner. Never bump it on normal receive, normalization, or render, or the LWW merge will loop. Revisions above `MAX_REV` are rejected by `normalizeState`; do not let a corrupt or hostile counter win forever.
 - Keep ledger storage keyed by the full sync key in `spill:settle:ledger:<key>`. Never store more than one ledger in a bucket or use the active key as the only copy. Enforce the 10-ledger cap on `Add new` / `Duplicate selected` and unknown joins.
