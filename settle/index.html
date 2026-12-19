@@ -235,9 +235,9 @@
 
         <p class="help">Used for all transactions in this ledger.</p>
 
-        <div class="settings-list">
-          <template x-for="(person, index) in settingsDraft" :key="person.id">
-            <div class="settings-row">
+        <div class="dialog-list">
+          <template x-for="(person, index) in peopleDraft" :key="person.id">
+            <div class="dialog-row">
               <input class="form-control" type="text" maxlength="24" aria-label="Person name" enterkeyhint="next"
                 x-model="person.name" @keydown.enter="onPersonEnter($event, person, index)" />
               <div class="d-flex align-items-center gap-1">
@@ -247,7 +247,7 @@
                   &uarr;
                 </button>
                 <button class="btn-x" type="button" title="Move down"
-                  :aria-disabled="index === settingsDraft.length - 1"
+                  :aria-disabled="index === peopleDraft.length - 1"
                   :aria-label="`Move ${person.name || 'person'} down`" :data-move-id="person.id"
                   data-move-dir="down" @click="movePerson(index, 1, 'down')">
                   &darr;
@@ -261,12 +261,12 @@
           </template>
         </div>
 
-        <div class="settings-add">
+        <div class="dialog-add">
           <button class="btn btn-quiet btn-sm" type="button" x-ref="peopleAddBtn"
             @click="addDraftPerson()">Add new</button>
         </div>
 
-        <p class="help help-warn form-error" x-show="settingsError" x-text="settingsError" role="alert"></p>
+        <p class="help help-warn form-error" x-show="peopleError" x-text="peopleError" role="alert"></p>
         <p class="visually-hidden" role="status" aria-live="polite" x-text="peopleAnnouncement"></p>
 
         <div class="dialog-actions">
@@ -288,11 +288,11 @@
           Each ledger has its own people and transactions. Share it across devices, or duplicate it to branch off.
         </p>
 
-        <div class="settings-list">
-          <template x-for="ledger in settingsLedgers" :key="ledger.key">
-            <div class="settings-row">
+        <div class="dialog-list">
+          <template x-for="ledger in ledgerDraft" :key="ledger.key">
+            <div class="dialog-row">
               <label class="ledger-choice">
-                <input type="radio" name="ledger" :value="ledger.key" x-model="settingsLedgerKey" />
+                <input type="radio" name="ledger" :value="ledger.key" x-model="ledgerDraftKey" />
                 <span x-text="ledgerId(ledger.key)"></span>
                 <span class="ledger-count" x-text="ledgerCountLabel(ledger.count)"></span>
               </label>
