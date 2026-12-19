@@ -210,14 +210,19 @@
         },
 
         persistLedger() {
-          if (!this.syncKey || !this.state) return;
-          if (this.state.ledgerKey !== this.syncKey) return;
-          writeLedger(this.syncKey, this.state);
+          if (!this.syncKey || !this.state) return true;
+          if (this.state.ledgerKey !== this.syncKey) return true;
+          const ledgerSaved = writeLedger(this.syncKey, this.state);
           const updatedAt = Date.now();
           const entry = this.ledgers.find((ledger) => ledger.key === this.syncKey);
           if (entry) entry.updatedAt = updatedAt;
           else this.ledgers.push({ key: this.syncKey, updatedAt });
-          writeIndex(this.syncKey, this.ledgers);
+          const indexSaved = writeIndex(this.syncKey, this.ledgers);
+          if (!ledgerSaved || !indexSaved) {
+            toast.error('Could not save on this device.');
+            return false;
+          }
+          return true;
         },
 
         get formPayerOptions() {
@@ -1151,13 +1156,14 @@
 
           // Make sure the ledger we are leaving is on disk before touching the
           // index. Skip this when that ledger is being deleted.
-          if (!deletingCurrent) this.persistLedger();
+          if (!deletingCurrent && !this.persistLedger()) return false;
 
+          let saved = true;
           if (!this.settingsLedgers.length) {
             const key = makeSyncKey();
             const state = createState();
             state.ledgerKey = key;
-            writeLedger(key, state);
+            saved = writeLedger(key, state);
             this.settingsLedgers = [{ key, updatedAt: Date.now() }];
             this.settingsLedgerKey = key;
           }
@@ -1178,7 +1184,7 @@
                 fresh.ledgerKey = ledger.key;
                 return fresh;
               })();
-            writeLedger(ledger.key, state);
+            if (!writeLedger(ledger.key, state)) saved = false;
           });
 
           let target = this.settingsLedgerKey;
@@ -1196,7 +1202,11 @@
             key,
             updatedAt,
           }));
-          writeIndex(target, this.ledgers);
+          if (!writeIndex(target, this.ledgers)) saved = false;
+          if (!saved) {
+            toast.error('Could not save on this device.');
+            return false;
+          }
 
           if (target === this.syncKey && !deletingCurrent) return true;
 
