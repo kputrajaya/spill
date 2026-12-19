@@ -35,7 +35,6 @@ const {
   computeTransfers,
   readHandoff,
   normalizeState,
-  isValidSnapshot,
   createState,
   sameRoster,
   cloneLedgerState,
@@ -47,6 +46,29 @@ const {
   loadIndex,
   loadLedger,
 } = settle;
+
+
+const validState = (overrides = {}) => ({
+  rev: 1,
+  ledgerKey: 'k',
+  people: [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ],
+  transactions: [],
+  ...overrides,
+});
+
+const validTransaction = (overrides = {}) => ({
+  id: 't1',
+  name: 'Bill',
+  payerId: 'a',
+  amount: 100,
+  mode: 'manual',
+  shares: { b: 100 },
+  createdAt: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+});
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -726,7 +748,7 @@ test('normalizeState keeps transactions beyond the warning threshold', () => {
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
   }));
 
-  const state = normalizeState({ people, transactions });
+  const state = normalizeState({ rev: 1, ledgerKey: 'k', people, transactions });
   assert.equal(state.transactions.length, 305);
 });
 
@@ -749,147 +771,70 @@ test('handoff params round-trip and are validated', () => {
   assert.equal(readHandoff(''), null);
 });
 
-test('normalizeState drops malformed transactions but keeps valid ones', () => {
-  const raw = {
-    people: [
-      { id: 'you', name: 'You' },
-      { id: 'a', name: 'A' },
-      { id: 'a', name: 'Duplicate id' },
-      { id: 'b', name: 'a' },
-    ],
-    transactions: [
-      {
-        id: 't1',
-        name: 'Dinner',
-        payerId: 'you',
-        amount: 1000,
-        mode: 'equal',
-        shares: { you: 500, a: 500 },
-        createdAt: '2026-11-27T10:00:00.000Z',
-      },
-      {
-        id: 't2',
-        payerId: 'you',
-        amount: 1000,
-        mode: 'equal',
-        shares: { you: 500, a: 400 },
-      },
-      {
-        id: 't3',
-        payerId: 'ghost',
-        amount: 1000,
-        mode: 'equal',
-        shares: { a: 1000 },
-      },
-      {
-        id: 't4',
-        name: '',
-        payerId: 'you',
-        amount: 1000,
-        mode: 'owed',
-        shares: { you: 0, a: 1000 },
-      },
-    ],
-  };
-
+test('normalizeState returns canonical state and rejects invalid states', () => {
+  const raw = validState({ transactions: [validTransaction()] });
   const state = normalizeState(raw);
-  assert.deepEqual(state.people, [
-    { id: 'you', name: 'You' },
-    { id: 'a', name: 'A' },
-  ]);
-  assert.equal(state.transactions.length, 2);
-  assert.deepEqual(
-    state.transactions.map((transaction) => transaction.id),
-    ['t1', 't4']
-  );
-  assert.ok(state.transactions[1].name);
-  assert.equal(state.transactions[1].name, 'Bill');
-  assert.equal(state.transactions[1].mode, 'equal');
-  assert.deepEqual(state.transactions[1].shares, { a: 1000 });
-});
+  assert.deepEqual(state, raw);
+  assert.notEqual(state, raw);
+  assert.notEqual(state.people, raw.people);
+  assert.notEqual(state.transactions[0].shares, raw.transactions[0].shares);
 
-test('isValidSnapshot accepts legacy shapes and rejects hard corruption', () => {
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
-
-  // Older data: owed mode, explicit zero share, missing id/name/date.
-  assert.equal(
-    isValidSnapshot({
-      people,
-      transactions: [
-        {
-          id: 't1',
-          payerId: 'a',
-          amount: 100,
-          mode: 'owed',
-          shares: { a: 0, b: 100 },
-          createdAt: 'not-a-date',
-        },
-        { payerId: 'b', amount: 50, shares: { a: 50 } },
-      ],
-    }),
-    true
-  );
-
-  const valid = {
-    people,
-    transactions: [
-      { id: 't1', payerId: 'a', amount: 100, mode: 'equal', shares: { a: 100 } },
-    ],
-  };
-  assert.equal(isValidSnapshot(valid), true);
-
+  const people = raw.people;
   const invalid = {
-    'over cap': {
+    'legacy owed': validState({
+      transactions: [validTransaction({ mode: 'owed', shares: { b: 100 } })],
+    }),
+    'missing transaction id': validState({
+      transactions: [validTransaction({ id: undefined })],
+    }),
+    'missing transaction name': validState({
+      transactions: [validTransaction({ name: undefined })],
+    }),
+    'missing transaction date': validState({
+      transactions: [validTransaction({ createdAt: undefined })],
+    }),
+    'duplicate person id': validState({
+      people: [...people, { id: 'a', name: 'C' }],
+    }),
+    'duplicate person name': validState({
+      people: [...people, { id: 'c', name: 'A' }],
+    }),
+    'unknown payer': validState({
+      transactions: [validTransaction({ payerId: 'z' })],
+    }),
+    'bad share sum': validState({
+      transactions: [validTransaction({ shares: { b: 99 } })],
+    }),
+    'negative share': validState({
+      transactions: [validTransaction({ amount: 100, shares: { a: 200, b: -100 } })],
+    }),
+    'zero share': validState({
+      transactions: [validTransaction({ amount: 100, shares: { a: 100, b: 0 } })],
+    }),
+    'unknown share owner': validState({
+      transactions: [validTransaction({ shares: { z: 100 } })],
+    }),
+    'duplicate transaction id': validState({
+      transactions: [validTransaction(), validTransaction()],
+    }),
+    'unknown mode': validState({
+      transactions: [validTransaction({ mode: 'x' })],
+    }),
+    'over cap': validState({
       people: Array.from({ length: 26 }, (_, index) => ({
         id: `p${index}`,
         name: `P${index}`,
       })),
-      transactions: [],
-    },
-    'unknown payer': {
-      people,
-      transactions: [{ id: 't1', payerId: 'z', amount: 100, shares: { a: 100 } }],
-    },
-    'bad sum': {
-      people,
-      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { a: 99 } }],
-    },
-    'negative share': {
-      people,
-      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { a: 200, b: -100 } }],
-    },
-    'unknown share owner': {
-      people,
-      transactions: [{ id: 't1', payerId: 'a', amount: 100, shares: { z: 100 } }],
-    },
-    'duplicate person id': {
-      people: [...people, { id: 'a', name: 'C' }],
-      transactions: [],
-    },
-    'duplicate person name': {
-      people: [...people, { id: 'c', name: 'A' }],
-      transactions: [],
-    },
-    'duplicate transaction id': {
-      people,
-      transactions: [
-        { id: 't1', payerId: 'a', amount: 100, shares: { a: 100 } },
-        { id: 't1', payerId: 'a', amount: 50, shares: { a: 50 } },
-      ],
-    },
-    'unknown mode': {
-      people,
-      transactions: [{ id: 't1', payerId: 'a', amount: 100, mode: 'x', shares: { a: 100 } }],
-    },
-    'bad shape': { people: 'nope', transactions: [] },
+    }),
+    'bad shape': { rev: 1, ledgerKey: 'k', people: 'nope', transactions: [] },
+    'not an object': null,
   };
   Object.entries(invalid).forEach(([label, value]) => {
-    assert.equal(isValidSnapshot(value), false, label);
+    assert.equal(normalizeState(value), null, label);
   });
 });
+
+
 
 test('createState and normalizeState handle empty and minimal rosters', () => {
   const state = createState();
@@ -898,109 +843,37 @@ test('createState and normalizeState handle empty and minimal rosters', () => {
   assert.deepEqual(state.people, []);
   assert.deepEqual(state.transactions, []);
 
-  const empty = normalizeState({ people: [], transactions: [] });
-  assert.equal(empty.people.length, 0);
-  assert.deepEqual(empty.transactions, []);
-  assert.deepEqual(normalizeState(null).people, []);
+  const empty = normalizeState(validState({ rev: 0, ledgerKey: '', people: [] }));
+  assert.deepEqual(empty, { rev: 0, ledgerKey: '', people: [], transactions: [] });
+  assert.equal(normalizeState(null), null);
 
-  const one = normalizeState({
-    people: [{ id: 'p1', name: 'Ann' }],
-    transactions: [],
-  });
+  const one = normalizeState(
+    validState({ people: [{ id: 'p1', name: 'Ann' }], transactions: [] })
+  );
   assert.equal(one.people.length, 1);
   assert.equal(one.people[0].name, 'Ann');
 });
 
 test('normalizeState preserves valid revisions and ledger keys', () => {
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
-  assert.equal(normalizeState({ rev: 7, people, transactions: [] }).rev, 7);
-  assert.equal(normalizeState({ people, transactions: [] }).rev, 0);
-  assert.equal(normalizeState({ rev: -1, people, transactions: [] }).rev, 0);
-  assert.equal(normalizeState({ rev: 1.5, people, transactions: [] }).rev, 0);
+  assert.equal(normalizeState(validState({ rev: 7, ledgerKey: 'chan-1' })).rev, 7);
+  assert.equal(normalizeState(validState({ rev: 0, ledgerKey: '' })).ledgerKey, '');
+  assert.equal(normalizeState(validState({ rev: -1 })), null);
+  assert.equal(normalizeState(validState({ rev: 1.5 })), null);
+  assert.equal(normalizeState(validState({ ledgerKey: 42 })), null);
+});
 
-  const legacy = normalizeState({
-    people,
-    transactions: [
-      {
-        id: 't1',
-        payerId: 'a',
-        amount: 100,
-        mode: 'manual',
-        shares: { b: 100 },
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-  });
-  assert.equal(legacy.rev, 1);
-
+test('normalizeState rejects duplicate ids and bad dates', () => {
   assert.equal(
-    normalizeState({ ledgerKey: 'chan-1', people, transactions: [] }).ledgerKey,
-    'chan-1'
+    normalizeState(validState({ transactions: [validTransaction(), validTransaction()] })),
+    null
   );
-  assert.equal(normalizeState({ people, transactions: [] }).ledgerKey, '');
   assert.equal(
-    normalizeState({ ledgerKey: 42, people, transactions: [] }).ledgerKey,
-    ''
+    normalizeState(validState({ transactions: [validTransaction({ createdAt: 'not-a-date' })] })),
+    null
   );
 });
 
-test('normalizeState is deterministic for duplicate ids and bad dates', () => {
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
-  const state = normalizeState({
-    people,
-    transactions: [
-      {
-        id: 't1',
-        payerId: 'a',
-        amount: 100,
-        mode: 'manual',
-        shares: { b: 100 },
-        createdAt: 'not-a-date',
-      },
-      {
-        id: 't1',
-        payerId: 'b',
-        amount: 100,
-        mode: 'manual',
-        shares: { a: 100 },
-        createdAt: 'not-a-date',
-      },
-    ],
-  });
 
-  assert.equal(state.transactions.length, 1);
-  assert.equal(state.transactions[0].payerId, 'a');
-  assert.equal(state.transactions[0].createdAt, new Date(0).toISOString());
-});
-
-test('normalizeState derives a stable id for id-less records', () => {
-  const raw = {
-    people: [
-      { id: 'a', name: 'A' },
-      { id: 'b', name: 'B' },
-    ],
-    transactions: [
-      {
-        payerId: 'a',
-        amount: 100,
-        mode: 'manual',
-        shares: { b: 100 },
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-  };
-
-  const first = normalizeState(raw);
-  const second = normalizeState(JSON.parse(JSON.stringify(raw)));
-  assert.ok(first.transactions[0].id);
-  assert.equal(first.transactions[0].id, second.transactions[0].id);
-});
 
 test('compareStates orders by revision and exact snapshot content', () => {
   const people = [
@@ -1212,38 +1085,17 @@ test('cloneLedgerState copies data and changes the key', () => {
 test('absurd revisions lose to any real generation', () => {
   assert.equal(bumpRev({ rev: 5 }), 6);
   assert.equal(bumpRev({}), 1);
-  const people = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
-  ];
-  const real = { rev: 1, people, transactions: [] };
+  const real = validState({ rev: 1 });
+  const absurd = validState({ rev: Number.MAX_SAFE_INTEGER });
 
-  assert.equal(normalizeState({ ...real, rev: Number.MAX_SAFE_INTEGER }).rev, 0);
-  assert.equal(normalizeState({ ...real, rev: -1 }).rev, 0);
-  assert.equal(compareStates({ ...real, rev: Number.MAX_SAFE_INTEGER }, real), -1);
-  assert.equal(compareStates({ ...real, rev: 999_999_999 }, real), -1);
-  assert.equal(compareStates({ ...real, rev: MAX_REV + 1 }, real), -1);
-  assert.equal(compareStates({ ...real, rev: MAX_REV }, real), 1);
+  assert.equal(normalizeState(absurd), null);
+  assert.equal(normalizeState(validState({ rev: -1 })), null);
+  assert.equal(compareStates(absurd, real), -1);
+  assert.equal(compareStates(validState({ rev: 999_999_999 }), real), -1);
+  assert.equal(compareStates(validState({ rev: MAX_REV + 1 }), real), -1);
+  assert.equal(compareStates(validState({ rev: MAX_REV }), real), 1);
   assert.equal(bumpRev({ rev: MAX_REV }), 1);
   assert.equal(bumpRev({ rev: Number.MAX_SAFE_INTEGER }), 1);
-
-  // A corrupt revision does not get promoted to generation 1 just because
-  // the payload carries transactions.
-  const corrupt = normalizeState({
-    rev: Number.MAX_SAFE_INTEGER,
-    people,
-    transactions: [
-      {
-        id: 't1',
-        payerId: 'a',
-        amount: 100,
-        mode: 'manual',
-        shares: { b: 100 },
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-  });
-  assert.equal(corrupt.rev, 0);
 });
 
 // The settle component lives in a browser script. Stub just enough DOM and
@@ -1424,7 +1276,7 @@ test('malformed snapshot values are ignored without throwing', () => {
   assert.deepEqual(component.published, []);
 });
 
-test('legacy owed snapshots still apply', () => {
+test('legacy owed snapshots are ignored', () => {
   const component = makeComponent();
   component.state = snapshot(5, 'A');
   component.applyRemote({
@@ -1435,14 +1287,21 @@ test('legacy owed snapshots still apply', () => {
       { id: 'b', name: 'B' },
     ],
     transactions: [
-      { payerId: 'a', amount: 100, mode: 'owed', shares: { a: 0, b: 100 } },
+      {
+        id: 't1',
+        name: 'Bill',
+        payerId: 'a',
+        amount: 100,
+        mode: 'owed',
+        shares: { b: 100 },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
     ],
   });
 
-  assert.equal(component.state.rev, 6);
-  assert.equal(component.state.transactions.length, 1);
-  assert.equal(component.state.transactions[0].mode, 'equal');
-  assert.deepEqual(component.state.transactions[0].shares, { b: 100 });
+  assert.equal(component.state.rev, 5);
+  assert.equal(component.state.transactions.length, 0);
+  assert.deepEqual(component.published, []);
 });
 
 test('new roster people are not auto-selected in the equal form', () => {

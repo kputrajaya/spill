@@ -45,7 +45,6 @@
     computeTransfersFromBalances,
     readHandoff,
     normalizeState,
-    isValidSnapshot,
     createState,
     compareStates,
     bumpRev,
@@ -469,13 +468,8 @@
             return;
           }
 
-          let next;
-          try {
-            if (!isValidSnapshot(data)) return;
-            next = normalizeState(data);
-          } catch {
-            return;
-          }
+          const next = normalizeState(data);
+          if (!next) return;
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
           this.receivedRemote = true;
@@ -1080,15 +1074,10 @@
           if (pending) return pending;
           if (key === this.syncKey) return this.state;
 
-          const stored = readStorageValue(ledgerStorageKey(key));
-          try {
-            if (!isValidSnapshot(stored)) return null;
-            const state = normalizeState(stored);
-            if (!state.ledgerKey) state.ledgerKey = key;
-            return state;
-          } catch {
-            return null;
-          }
+          const state = normalizeState(readStorageValue(ledgerStorageKey(key)));
+          if (!state || (state.ledgerKey && state.ledgerKey !== key)) return null;
+          if (!state.ledgerKey) state.ledgerKey = key;
+          return state;
         },
 
         addDraftLedger(copyCurrent = false) {

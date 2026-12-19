@@ -123,17 +123,6 @@
     return key.slice(0, length);
   };
 
-  // Stable fallback id for old records without one. A random id here would be
-  // regenerated on every device and keep the ledger republishing forever.
-  const hashText = (text) => {
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index++) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
-  };
-
   /* ------------------------------------------------------------------ */
   /* Shares                                                             */
   /* ------------------------------------------------------------------ */
@@ -360,147 +349,85 @@
   const safeRev = (value) =>
     Number.isSafeInteger(value) && value >= 0 && value <= MAX_REV ? value : 0;
 
-  // Drop malformed stored data instead of letting it break the page.
-  const normalizeState = (raw) => {
-    if (!raw || typeof raw !== 'object') return createState();
-    if (!Array.isArray(raw.people) || !Array.isArray(raw.transactions)) return createState();
-
-    // Missing revs come from older or hand-written data; treat them as
-    // generation 0, or 1 when there is real transaction data to preserve.
-    // An out-of-range integer is corrupt and must not be promoted.
-    const legacyRev = !Number.isSafeInteger(raw.rev);
-    let rev = safeRev(raw.rev);
-    const ledgerKey = typeof raw.ledgerKey === 'string' ? raw.ledgerKey.slice(0, 100) : '';
-    const seenIds = new Set();
-    const people = [];
-    raw.people.forEach((person) => {
-      const id = person && typeof person.id === 'string' ? person.id : '';
-      const name = cleanPersonName(person && person.name);
-      if (!id || !name || seenIds.has(id)) return;
-      if (people.some((existing) => nameKey(existing.name) === nameKey(name))) return;
-      seenIds.add(id);
-      people.push({ id, name });
-    });
-    const ids = new Set(people.map((person) => person.id));
-    const transactions = [];
-    const transactionIds = new Set();
-
-    raw.transactions.forEach((transaction) => {
-      if (!transaction || typeof transaction !== 'object') return;
-      if (!ids.has(transaction.payerId)) return;
-
-      const amount = Number(transaction.amount);
-      if (!Number.isSafeInteger(amount) || amount <= 0) return;
-
-      const mode = MODES.includes(transaction.mode) ? transaction.mode : 'equal';
-      const shares = {};
-      Object.entries(transaction.shares || {}).forEach(([id, value]) => {
-        if (!ids.has(id) || !Number.isSafeInteger(value) || value <= 0) return;
-        shares[id] = value;
-      });
-
-      const allTotal = Object.values(shares).reduce((sum, value) => sum + value, 0);
-      if (allTotal !== amount) return;
-
-      // Invalid dates fall back to the epoch, not to "now": every client must
-      // normalize the same record to the same bytes or sync never converges.
-      let createdAt = new Date(0);
-      if (transaction.createdAt && !Number.isNaN(Date.parse(transaction.createdAt))) {
-        createdAt = new Date(transaction.createdAt);
-      }
-      const createdAtIso = createdAt.toISOString();
-      const name = cleanTransactionName(transaction.name) || DEFAULT_TRANSACTION_NAME;
-
-      // Keep the first record for a duplicated id instead of minting a random
-      // one, and derive a deterministic id when the stored record has none.
-      const id =
-        typeof transaction.id === 'string' && transaction.id
-          ? transaction.id
-          : `t_${hashText(
-              JSON.stringify([name, transaction.payerId, amount, mode, shares, createdAtIso])
-            )}`;
-      if (transactionIds.has(id)) return;
-      transactionIds.add(id);
-
-      transactions.push({
-        id,
-        name,
-        payerId: transaction.payerId,
-        amount,
-        mode,
-        shares,
-        createdAt: createdAtIso,
-      });
-    });
-
-    if (rev === 0 && transactions.length && legacyRev) rev = 1;
-
-    return { rev, ledgerKey, people, transactions };
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Remote validation                                                  */
-  /* ------------------------------------------------------------------ */
-
-  const isPlainObject = (value) =>
+  const isObject = (value) =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
 
-  // Hard validation for incoming snapshots. Soft, legitimate legacy shapes
-  // still normalize: `owed` becomes `equal`, and missing ids, names, dates, or
-  // zero-value shares are repaired. Anything a working client cannot produce
-  // (over-cap roster, unknown payer, shares that do not sum, duplicate ids or
-  // names, malformed records) rejects the whole snapshot so a bad publisher
-  // cannot overwrite local data.
-  const isValidSnapshot = (raw) => {
-    if (!isPlainObject(raw)) return false;
-    if (!Array.isArray(raw.people) || !Array.isArray(raw.transactions)) return false;
-    if (raw.people.length > MAX_PEOPLE) return false;
-    if (raw.ledgerKey != null && typeof raw.ledgerKey !== 'string') return false;
+  // Validate and return a fresh canonical state, or null when invalid.
+  const normalizeState = (raw) => {
+    if (!isObject(raw)) return null;
+    if (!Number.isSafeInteger(raw.rev) || raw.rev < 0 || raw.rev > MAX_REV) return null;
+    if (typeof raw.ledgerKey !== 'string' || raw.ledgerKey.length > 100) return null;
+    if (!Array.isArray(raw.people) || raw.people.length > MAX_PEOPLE) return null;
+    if (!Array.isArray(raw.transactions)) return null;
 
     const ids = new Set();
     const names = new Set();
+    const people = [];
     for (const person of raw.people) {
-      if (!isPlainObject(person)) return false;
-      if (typeof person.id !== 'string' || !person.id) return false;
-      if (ids.has(person.id)) return false;
-      const name = cleanPersonName(person.name);
-      if (!name) return false;
-      const key = nameKey(name);
-      if (names.has(key)) return false;
-      names.add(key);
+      if (!isObject(person)) return null;
+      if (typeof person.id !== 'string' || !person.id || ids.has(person.id)) return null;
+      if (typeof person.name !== 'string' || cleanPersonName(person.name) !== person.name) {
+        return null;
+      }
+      const name = nameKey(person.name);
+      if (!name || names.has(name)) return null;
       ids.add(person.id);
+      names.add(name);
+      people.push({ id: person.id, name: person.name });
     }
 
     const transactionIds = new Set();
+    const transactions = [];
     for (const transaction of raw.transactions) {
-      if (!isPlainObject(transaction)) return false;
-      if (typeof transaction.payerId !== 'string' || !ids.has(transaction.payerId)) {
-        return false;
-      }
-      if (!Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) return false;
+      if (!isObject(transaction)) return null;
       if (
-        transaction.mode != null &&
-        transaction.mode !== 'owed' &&
-        !MODES.includes(transaction.mode)
+        typeof transaction.id !== 'string' ||
+        !transaction.id ||
+        transactionIds.has(transaction.id)
       ) {
-        return false;
+        return null;
       }
-      if (!isPlainObject(transaction.shares)) return false;
+      if (
+        typeof transaction.name !== 'string' ||
+        cleanTransactionName(transaction.name) !== transaction.name
+      ) {
+        return null;
+      }
+      if (!ids.has(transaction.payerId)) return null;
+      if (!Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) return null;
+      if (!MODES.includes(transaction.mode)) return null;
+      if (!isObject(transaction.shares)) return null;
+      if (
+        typeof transaction.createdAt !== 'string' ||
+        Number.isNaN(Date.parse(transaction.createdAt))
+      ) {
+        return null;
+      }
 
+      const shares = {};
       let total = 0;
-      for (const [id, value] of Object.entries(transaction.shares)) {
-        if (!ids.has(id)) return false;
-        if (!Number.isSafeInteger(value) || value < 0) return false;
+      for (const [personId, value] of Object.entries(transaction.shares)) {
+        if (!ids.has(personId) || !Number.isSafeInteger(value) || value <= 0) {
+          return null;
+        }
+        shares[personId] = value;
         total += value;
       }
-      if (total !== transaction.amount) return false;
+      if (total !== transaction.amount) return null;
 
-      if (typeof transaction.id === 'string' && transaction.id) {
-        if (transactionIds.has(transaction.id)) return false;
-        transactionIds.add(transaction.id);
-      }
+      transactionIds.add(transaction.id);
+      transactions.push({
+        id: transaction.id,
+        name: transaction.name,
+        payerId: transaction.payerId,
+        amount: transaction.amount,
+        mode: transaction.mode,
+        shares,
+        createdAt: transaction.createdAt,
+      });
     }
-    return true;
+
+    return { rev: raw.rev, ledgerKey: raw.ledgerKey, people, transactions };
   };
 
   /* ------------------------------------------------------------------ */
@@ -575,12 +502,10 @@
   };
 
   const loadLedger = (key) => {
-    const stored = readStorageValue(ledgerStorageKey(key));
-    let state = createState();
-    try {
-      if (isValidSnapshot(stored)) state = normalizeState(stored);
-    } catch { }
-    if (state.ledgerKey && state.ledgerKey !== key) state = createState();
+    const stored = normalizeState(readStorageValue(ledgerStorageKey(key)));
+    const state = stored && (!stored.ledgerKey || stored.ledgerKey === key)
+      ? stored
+      : createState();
     state.ledgerKey = key;
     return state;
   };
@@ -609,7 +534,6 @@
     computeTransfersFromBalances,
     readHandoff,
     normalizeState,
-    isValidSnapshot,
     createState,
     compareStates,
     bumpRev,
