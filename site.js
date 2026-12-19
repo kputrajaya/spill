@@ -165,6 +165,11 @@
       return row;
     });
 
+    // People on the roster who are assigned no items still appear, at zero.
+    everyone.forEach((person) => {
+      totalsCents[person] = totalsCents[person] || 0;
+    });
+
     const totals = Object.fromEntries(
       Object.entries(totalsCents).map(([person, cents]) => [person, fromMinor(cents)])
     );

@@ -235,6 +235,18 @@ test('calculateBill shares items and applies the fee', () => {
   assert.deepEqual(bill.items[1].shares, { PP: 16500, MJ: 16500 });
 });
 
+test('calculateBill keeps roster members with no items at zero', () => {
+  const { bill, error } = calculateBill({
+    items: [100],
+    people: ['Ann', 'Bob', 'Cid'],
+    shares: [{ Ann: 1, Bob: 1 }],
+  });
+
+  assert.equal(error, null);
+  assert.deepEqual(bill.people, ['Ann', 'Bob', 'Cid']);
+  assert.deepEqual(bill.totals, { Ann: 50, Bob: 50, Cid: 0 });
+});
+
 test('calculateBill honors weighted assignments', () => {
   const { bill, error } = calculateBill({
     total: '',
