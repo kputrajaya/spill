@@ -20,10 +20,6 @@
   const MAX_TRANSACTION_NAME = 40;
   const DEFAULT_TRANSACTION_NAME = 'Bill';
   const MODES = ['equal', 'manual'];
-  // A plausible edit counter. A million committed edits is far past this
-  // app's scale, so anything above is corrupt or hostile and is treated as
-  // generation 0: rev 1 beats it.
-  const MAX_REV = 1_000_000;
 
   /* ------------------------------------------------------------------ */
   /* Names and ids                                                      */
@@ -64,8 +60,7 @@
 
   const nameKey = (name) => name.toLowerCase();
 
-  // Plain code-unit ordering. localeCompare depends on the browser locale,
-  // which would let two devices disagree about equal revisions.
+  // Plain code-unit ordering, independent of browser locale.
   const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
   // IDs are stable; names are compared exactly. Order does not matter.
@@ -340,14 +335,10 @@
   /* ------------------------------------------------------------------ */
 
   const createState = () => ({
-    rev: 0,
     ledgerKey: '',
     people: [],
     transactions: [],
   });
-
-  const safeRev = (value) =>
-    Number.isSafeInteger(value) && value >= 0 && value <= MAX_REV ? value : 0;
 
   const isObject = (value) =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -355,7 +346,6 @@
   // Validate and return a fresh canonical state, or null when invalid.
   const normalizeState = (raw) => {
     if (!isObject(raw)) return null;
-    if (!Number.isSafeInteger(raw.rev) || raw.rev < 0 || raw.rev > MAX_REV) return null;
     if (typeof raw.ledgerKey !== 'string' || raw.ledgerKey.length > 100) return null;
     if (!Array.isArray(raw.people) || raw.people.length > MAX_PEOPLE) return null;
     if (!Array.isArray(raw.transactions)) return null;
@@ -427,50 +417,7 @@
       });
     }
 
-    return { rev: raw.rev, ledgerKey: raw.ledgerKey, people, transactions };
-  };
-
-  /* ------------------------------------------------------------------ */
-  /* Sync ordering                                                      */
-  /* ------------------------------------------------------------------ */
-
-  // At this edit frequency, equal revisions from independent editors are not
-  // expected. Higher rev wins; equal revs compare the exact stored snapshot,
-  // including array order, so even a reordered roster converges. Both clients
-  // read the same bytes, so they still pick the same winner.
-  const canonicalState = (state) => {
-    const people = (state?.people || []).map((person) => ({
-      id: person.id,
-      name: person.name,
-    }));
-
-    const transactions = (state?.transactions || []).map((transaction) => ({
-      id: transaction.id,
-      name: transaction.name,
-      payerId: transaction.payerId,
-      amount: transaction.amount,
-      mode: transaction.mode,
-      shares: { ...(transaction.shares || {}) },
-      createdAt: transaction.createdAt,
-    }));
-
-    return JSON.stringify({ people, transactions });
-  };
-
-  const compareStates = (a, b) => {
-    const revA = safeRev(a?.rev);
-    const revB = safeRev(b?.rev);
-    if (revA !== revB) return revA > revB ? 1 : -1;
-
-    const canonicalA = canonicalState(a);
-    const canonicalB = canonicalState(b);
-    if (canonicalA === canonicalB) return 0;
-    return canonicalA > canonicalB ? 1 : -1;
-  };
-
-  const bumpRev = (state) => {
-    const rev = safeRev(state?.rev);
-    return rev >= MAX_REV ? 1 : rev + 1;
+    return { ledgerKey: raw.ledgerKey, people, transactions };
   };
 
   /* ------------------------------------------------------------------ */
@@ -513,7 +460,6 @@
   const ledger = {
     MAX_LEDGERS,
     MAX_PEOPLE,
-    MAX_REV,
     DEFAULT_TRANSACTION_NAME,
     newId,
     newPersonId,
@@ -535,8 +481,6 @@
     readHandoff,
     normalizeState,
     createState,
-    compareStates,
-    bumpRev,
     loadIndex,
     loadLedger,
     writeLedger,
