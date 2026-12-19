@@ -19,11 +19,10 @@
     formatTimestamp,
     toast,
     copyToClipboard,
-    repairStoredJson,
+    clearInvalidStoredJson,
     readStorageValue,
     removeStorageValue,
     ROUND_STORAGE_KEY,
-    CORRUPT_SUFFIX,
   } = Shared;
   const {
     MAX_LEDGERS,
@@ -68,11 +67,9 @@
 
   const TRANSACTION_WARNING_THRESHOLD = 300;
   const SETTINGS_CONFLICT = 'People changed elsewhere. Cancel and reopen.';
-  // Avoid ping-pong with a bad publisher: at most one heal publish per window.
-  const REJECT_HEAL_INTERVAL_MS = 5000;
 
   // Must run before Alpine initializes $persist.
-  if (repairStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
+  if (clearInvalidStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
     toast.error('Settings were unreadable and reset.');
   }
 
@@ -154,13 +151,6 @@
     return view;
   };
 
-  // Manual rows are re-read by several getters per keystroke. Parsing all rows
-  // again is only needed when an id or typed value changes.
-  let manualValuesCache = { signature: '', values: null };
-
-  // The server resends an identical payload on every sub. Remember the last
-  // raw snapshot per component so unchanged polls skip normalize/compare.
-  const remoteSnapshotCache = new WeakMap();
   /* ------------------------------------------------------------------ */
   /* Component                                                          */
   /* ------------------------------------------------------------------ */
@@ -170,7 +160,6 @@
       return {
         state: createState(),
         roundWhole: this.$persist(true).as(ROUND_STORAGE_KEY),
-        formOpen: false,
         form: null,
         settingsDraft: [],
         settingsBase: [],
@@ -185,9 +174,7 @@
         syncReady: false,
         syncReadyTimer: null,
         receivedRemote: false,
-        freshJoin: false,
         lastPublishedRev: 0,
-        rejectedAt: 0,
 
         /* ---------------------------- State --------------------------- */
 
@@ -282,24 +269,13 @@
         },
 
         get formManualMinor() {
-          const people = this.formPayerOptions;
           const manual = this.form?.manual || {};
-          let signature = '';
-          people.forEach((person) => {
-            signature += `${person.id}\u0000${manual[person.id] ?? ''}\u0001`;
-          });
-
-          if (manualValuesCache.signature === signature && manualValuesCache.values) {
-            return manualValuesCache.values;
-          }
-
           const values = {};
-          people.forEach((person) => {
+          this.formPayerOptions.forEach((person) => {
             const raw = manual[person.id];
             const text = raw == null ? '' : String(raw).trim();
             values[person.id] = text ? toMinor(text) : 0;
           });
-          manualValuesCache = { signature, values };
           return values;
         },
 
@@ -365,9 +341,9 @@
 
         init() {
           const loaded = loadIndex();
-          this.ledgers = loaded.index.ledgers;
+          this.ledgers = loaded.ledgers;
 
-          let key = loaded.index.active || '';
+          let key = loaded.active || '';
           const urlKey = readUrlKey();
           let blocked = false;
 
@@ -376,7 +352,7 @@
               key = urlKey;
             } else if (this.ledgers.length >= MAX_LEDGERS) {
               blocked = true;
-              key = loaded.index.active || this.ledgers[0]?.key || '';
+              key = loaded.active || this.ledgers[0]?.key || '';
             } else {
               key = urlKey;
               this.ledgers = [...this.ledgers, { key, updatedAt: Date.now() }];
@@ -394,22 +370,11 @@
           writeIndex(key, this.ledgers);
           setUrlKey(key);
 
-          const ledger = loadLedger(key);
-          this.state = ledger.state;
+          this.state = loadLedger(key);
           this.lastPublishedRev = this.state.rev;
-          this.freshJoin = ledger.fresh;
           this.$watch('state', () => this.persistLedger());
           this.persistLedger();
 
-          if (loaded.repaired) {
-            toast.error('Saved data was unreadable; recovered what we could (backup kept).');
-          }
-          if (ledger.repaired) {
-            toast.error('Ledger was unreadable; started fresh (backup kept).');
-          }
-          if (ledger.salvaged) {
-            toast.error('Some ledger data was invalid; kept what we could (backup kept).');
-          }
           if (blocked) {
             clearHandoffParams();
             toast.error(
@@ -493,17 +458,6 @@
           this.publish();
         },
 
-        // A hard-invalid snapshot is ignored. Republish the local valid state
-        // at its current revision so the server cache replaces the poison
-        // without making a stale device look newer than its peers.
-        healRejectedSnapshot() {
-          if (!this.syncReady || this.state.rev <= 0) return;
-          const now = Date.now();
-          if (now - this.rejectedAt < REJECT_HEAL_INTERVAL_MS) return;
-          this.rejectedAt = now;
-          this.publish();
-        },
-
         // Whole-state last-write-wins: higher rev, then exact snapshot content.
         applyRemote(data) {
           if (!data || typeof data !== 'object') return;
@@ -515,44 +469,20 @@
             return;
           }
 
-          if (!isValidSnapshot(data)) {
-            this.receivedRemote = true;
-            this.markSyncReady();
-            this.healRejectedSnapshot();
+          let next;
+          try {
+            if (!isValidSnapshot(data)) return;
+            next = normalizeState(data);
+          } catch {
             return;
           }
-
-          // The server resends the same payload on every 60s sub. Skip the
-          // normalize/compare work unless the local revision changed since the
-          // last identical snapshot.
-          const snapshotJson = JSON.stringify(data);
-          const cachedSnapshot = remoteSnapshotCache.get(this);
-          if (
-            cachedSnapshot &&
-            cachedSnapshot.json === snapshotJson &&
-            this.state.rev === cachedSnapshot.rev
-          ) {
-            this.receivedRemote = true;
-            this.markSyncReady();
-            return;
-          }
-          remoteSnapshotCache.set(this, {
-            json: snapshotJson,
-            rev: this.state.rev,
-          });
-
-
-          const next = normalizeState(data);
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
           this.receivedRemote = true;
+
           const order = compareStates(next, this.state);
           const sameRev = next.rev === this.state.rev;
-          // A first-time key seeds only an empty channel; a payload with real
-          // data wins over the local seed.
-          const adopt =
-            (this.freshJoin && (next.rev > 0 || next.transactions.length > 0)) ||
-            order > 0;
+          const adopt = order > 0;
 
           if (adopt) {
             // A lost equal-revision conflict discards a committed local edit,
@@ -567,13 +497,11 @@
             if (dirty) {
               toast.error('A newer ledger replaced your edit.');
             }
-            this.freshJoin = false;
             this.markSyncReady();
             if (sameRev) this.publish();
             return;
           }
 
-          this.freshJoin = false;
           this.markSyncReady();
           if (order < 0) {
             if (sameRev) {
@@ -735,7 +663,6 @@
             include,
             error: null,
           };
-          this.formOpen = true;
           this.$nextTick(() => {
             const dialog = this.$refs.txnDialog;
             if (dialog && !dialog.open) dialog.showModal();
@@ -748,7 +675,6 @@
           const pendingHandoff = this.form?.syncPending;
           const dialog = this.$refs.txnDialog;
           if (dialog?.open) dialog.close();
-          this.formOpen = false;
           this.form = null;
           if (pendingHandoff) clearHandoffParams();
         },
@@ -1155,17 +1081,14 @@
           if (key === this.syncKey) return this.state;
 
           const stored = readStorageValue(ledgerStorageKey(key));
-          if (!stored.found || stored.corrupt || !stored.value) return null;
-          if (
-            !Array.isArray(stored.value.people) ||
-            !Array.isArray(stored.value.transactions)
-          ) {
+          try {
+            if (!isValidSnapshot(stored)) return null;
+            const state = normalizeState(stored);
+            if (!state.ledgerKey) state.ledgerKey = key;
+            return state;
+          } catch {
             return null;
           }
-
-          const state = normalizeState(stored.value);
-          if (!state.ledgerKey) state.ledgerKey = key;
-          return state;
         },
 
         addDraftLedger(copyCurrent = false) {
@@ -1291,7 +1214,6 @@
             .filter((ledger) => !finalKeys.has(ledger.key))
             .forEach((ledger) => {
               removeStorageValue(ledgerStorageKey(ledger.key));
-              removeStorageValue(`${ledgerStorageKey(ledger.key)}${CORRUPT_SUFFIX}`);
             });
 
           this.settingsLedgers.forEach((ledger) => {
@@ -1384,7 +1306,7 @@
               name: names[index],
             }));
 
-            if (this.formOpen) {
+            if (this.form) {
               this.formPayerOptions.forEach((person) => {
                 if (!(person.id in this.form.manual)) this.form.manual[person.id] = '0';
                 if (!(person.id in this.form.include)) this.form.include[person.id] = false;

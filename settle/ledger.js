@@ -11,9 +11,6 @@
     MAX_SETTLE_PEOPLE,
     MAX_NAME_LENGTH,
     readStorageValue,
-    backupStorageValue,
-    removeStorageValue,
-    CORRUPT_SUFFIX,
   } = Shared;
 
   const LEDGER_PREFIX = 'spill:settle:ledger:';
@@ -572,89 +569,20 @@
     }
   };
 
-  const scanLedgerBuckets = () => {
-    const keys = [];
-    try {
-      for (let index = 0; index < localStorage.length; index++) {
-        const name = localStorage.key(index);
-        if (!name || !name.startsWith(LEDGER_PREFIX)) continue;
-        const key = name.slice(LEDGER_PREFIX.length);
-        if (!key || key.endsWith(CORRUPT_SUFFIX)) continue;
-        keys.push(key);
-      }
-    } catch { }
-    return keys;
-  };
-
-  // Load the index, or rebuild it from existing ledger buckets.
   const loadIndex = () => {
     const stored = readStorageValue(INDEX_STORAGE);
-    if (stored.found && !stored.corrupt) {
-      const index = normalizeLedgerIndex(stored.value);
-      if (index.ledgers.length) return { index, repaired: false };
-    }
-
-    let repaired = false;
-    if (stored.corrupt) {
-      backupStorageValue(INDEX_STORAGE, stored.raw);
-      removeStorageValue(INDEX_STORAGE);
-      repaired = true;
-    }
-
-    const bucketKeys = scanLedgerBuckets();
-    if (bucketKeys.length) {
-      const index = normalizeLedgerIndex({
-        active: bucketKeys[0],
-        ledgers: bucketKeys.map((key) => ({ key, updatedAt: 0 })),
-      });
-      writeIndex(index.active, index.ledgers);
-      return { index, repaired };
-    }
-
-    return { index: { active: '', ledgers: [] }, repaired };
+    return normalizeLedgerIndex(stored && typeof stored === 'object' ? stored : {});
   };
 
   const loadLedger = (key) => {
     const stored = readStorageValue(ledgerStorageKey(key));
-    if (stored.corrupt) {
-      backupStorageValue(ledgerStorageKey(key), stored.raw);
-      removeStorageValue(ledgerStorageKey(key));
-      const state = createState();
-      state.ledgerKey = key;
-      return { state, fresh: true, repaired: true, salvaged: false };
-    }
-    if (stored.found && stored.value && typeof stored.value === 'object') {
-      const rawPeople = stored.value.people;
-      const rawTransactions = stored.value.transactions;
-      const state = normalizeState(stored.value);
-      if (state.ledgerKey && state.ledgerKey !== key) {
-        backupStorageValue(ledgerStorageKey(key), JSON.stringify(stored.value));
-        const fresh = createState();
-        fresh.ledgerKey = key;
-        return { state: fresh, fresh: true, repaired: true, salvaged: false };
-      }
-      // Dropping records is destructive. Keep the raw bucket before the
-      // normalized state is written back, so nothing is lost silently.
-      const salvaged =
-        !Array.isArray(rawPeople) ||
-        !Array.isArray(rawTransactions) ||
-        state.people.length < rawPeople.length ||
-        state.transactions.length < rawTransactions.length;
-      if (salvaged) {
-        backupStorageValue(ledgerStorageKey(key), JSON.stringify(stored.value));
-      }
-      state.ledgerKey = key;
-      return {
-        state,
-        fresh: state.rev === 0 && state.transactions.length === 0,
-        repaired: false,
-        salvaged,
-      };
-    }
-
-    const state = createState();
+    let state = createState();
+    try {
+      if (isValidSnapshot(stored)) state = normalizeState(stored);
+    } catch { }
+    if (state.ledgerKey && state.ledgerKey !== key) state = createState();
     state.ledgerKey = key;
-    return { state, fresh: true, repaired: false, salvaged: false };
+    return state;
   };
 
   const ledger = {

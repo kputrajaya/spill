@@ -327,7 +327,7 @@
   </div>
 
   <!-- Add / edit form -->
-  <template x-if="formOpen">
+  <template x-if="form">
     <dialog class="settle-dialog txn-dialog" x-ref="txnDialog" tabindex="-1" aria-labelledby="txnDialogTitle"
       @pointerdown.self="$event.button === 0 && cancelForm()" @cancel.prevent="cancelForm()">
       <div class="dialog-body">

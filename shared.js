@@ -236,28 +236,13 @@
   /* Storage                                                            */
   /* ------------------------------------------------------------------ */
 
-  // Guarded localStorage access shared by both pages. Corrupt values are
-  // copied under `<key>:corrupt` instead of being silently overwritten.
-  const CORRUPT_SUFFIX = ':corrupt';
-
   const readStorageValue = (key) => {
     try {
       const raw = localStorage.getItem(key);
-      if (raw == null) return { found: false };
-      try {
-        return { found: true, value: JSON.parse(raw), raw };
-      } catch {
-        return { found: true, corrupt: true, raw };
-      }
+      return raw == null ? undefined : JSON.parse(raw);
     } catch {
-      return { found: false };
+      return undefined;
     }
-  };
-
-  const backupStorageValue = (key, raw) => {
-    try {
-      localStorage.setItem(`${key}${CORRUPT_SUFFIX}`, raw);
-    } catch { }
   };
 
   const removeStorageValue = (key) => {
@@ -266,22 +251,19 @@
     } catch { }
   };
 
-  // Alpine $persist parses storage before init and has no error handling.
-  // Validate the two persisted values before Alpine starts, keep a copy of a
-  // corrupt value, and remove it so $persist falls back to its default.
-  const repairStoredJson = (key, isValid) => {
-    const stored = readStorageValue(key);
-    if (!stored.found) return false;
-
-    if (!stored.corrupt) {
-      try {
-        if (isValid(stored.value)) return false;
-      } catch { }
+  // Alpine $persist throws on malformed stored JSON before init, so drop
+  // invalid settings and let the defaults apply.
+  const clearInvalidStoredJson = (key, isValid) => {
+    let raw;
+    try {
+      raw = localStorage.getItem(key);
+    } catch {
+      return false;
     }
-
-    // Backup and removal are separate: a full quota must not stop the key
-    // from being cleared before $persist reads it.
-    backupStorageValue(key, stored.raw);
+    if (raw == null) return false;
+    try {
+      if (isValid(JSON.parse(raw))) return false;
+    } catch { }
     removeStorageValue(key);
     return true;
   };
@@ -367,15 +349,13 @@
     MAX_SETTLE_PEOPLE,
     MAX_NAME_LENGTH,
     ROUND_STORAGE_KEY,
-    CORRUPT_SUFFIX,
     formatTimestamp,
     formatAmount,
     readStorageValue,
-    backupStorageValue,
     removeStorageValue,
     toast,
     copyToClipboard,
-    repairStoredJson,
+    clearInvalidStoredJson,
   };
 
   if (typeof module === 'object' && module.exports) module.exports = core;

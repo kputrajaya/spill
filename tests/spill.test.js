@@ -475,8 +475,8 @@ test('exact solver matches brute force on deterministic cases', () => {
   }
 });
 
-test('repairStoredJson backs up and removes malformed persisted values', () => {
-  const { repairStoredJson } = require('../shared.js');
+test('clearInvalidStoredJson removes malformed persisted values without backup', () => {
+  const { clearInvalidStoredJson } = require('../shared.js');
   const original = Object.getOwnPropertyDescriptor(global, 'localStorage');
   const store = new Map([
     ['bad', '{oops'],
@@ -494,11 +494,11 @@ test('repairStoredJson backs up and removes malformed persisted values', () => {
 
   try {
     const isBoolean = (value) => typeof value === 'boolean';
-    assert.equal(repairStoredJson('good', isBoolean), false);
-    assert.equal(repairStoredJson('bad', isBoolean), true);
+    assert.equal(clearInvalidStoredJson('good', isBoolean), false);
+    assert.equal(clearInvalidStoredJson('bad', isBoolean), true);
     assert.equal(store.has('bad'), false);
-    assert.equal(store.get('bad:corrupt'), '{oops');
-    assert.equal(repairStoredJson('wrong', isBoolean), true);
+    assert.equal(store.has('bad:corrupt'), false);
+    assert.equal(clearInvalidStoredJson('wrong', isBoolean), true);
     assert.equal(store.has('wrong'), false);
   } finally {
     if (original) Object.defineProperty(global, 'localStorage', original);
@@ -1142,7 +1142,7 @@ const withStorage = (fn) => {
   }
 };
 
-test('loadIndex rebuilds a corrupt index from buckets', () => {
+test('loadIndex ignores an invalid index', () => {
   withStorage((store) => {
     const people = [
       { id: 'a', name: 'A' },
@@ -1154,17 +1154,16 @@ test('loadIndex rebuilds a corrupt index from buckets', () => {
       JSON.stringify({ rev: 1, ledgerKey: 'keyB', people, transactions: [] })
     );
 
-    const { index } = loadIndex();
-    assert.equal(index.active, 'keyB');
-    assert.ok(store.has('spill:settle:index:corrupt'));
-    assert.ok(store.has('spill:settle:index'));
+    const index = loadIndex();
+    assert.deepEqual(index, { active: '', ledgers: [] });
+    assert.equal(store.has('spill:settle:index:corrupt'), false);
 
     const loaded = loadLedger('keyB');
-    assert.equal(loaded.state.rev, 1);
+    assert.equal(loaded.rev, 1);
   });
 });
 
-test('loadLedger backs up a bucket before dropping invalid records', () => {
+test('loadLedger ignores an invalid bucket instead of salvaging it', () => {
   withStorage((store) => {
     store.set(
       'spill:settle:ledger:keyC',
@@ -1181,10 +1180,12 @@ test('loadLedger backs up a bucket before dropping invalid records', () => {
       })
     );
 
-    const loaded = loadLedger('keyC');
-    assert.equal(loaded.salvaged, true);
-    assert.equal(loaded.state.transactions.length, 0);
-    assert.ok(store.has('spill:settle:ledger:keyC:corrupt'));
+    const state = loadLedger('keyC');
+    assert.equal(state.rev, 0);
+    assert.equal(state.people.length, 0);
+    assert.equal(state.transactions.length, 0);
+    assert.equal(state.ledgerKey, 'keyC');
+    assert.equal(store.has('spill:settle:ledger:keyC:corrupt'), false);
   });
 });
 
@@ -1347,7 +1348,7 @@ test('equal revisions resolve an order-only conflict', () => {
   assert.deepEqual(local.published, [{ rev: 6, name: 'B' }]);
 });
 
-test('poisoned snapshots are ignored and local republishes at the same rev', () => {
+test('invalid snapshots are ignored', () => {
   const people = [
     { id: 'a', name: 'A' },
     { id: 'b', name: 'B' },
@@ -1403,22 +1404,24 @@ test('poisoned snapshots are ignored and local republishes at the same rev', () 
       ['A', 'B'],
       label
     );
-    assert.deepEqual(component.published, [{ rev: 5, name: 'A' }], label);
+    assert.deepEqual(component.published, [], label);
   });
 });
 
-test('rejected snapshots heal at most once per throttle window', () => {
+test('malformed snapshot values are ignored without throwing', () => {
   const component = makeComponent();
   component.state = snapshot(5, 'A');
-  const poison = { rev: 9, ledgerKey: 'k', people: 'nope', transactions: [] };
 
-  component.applyRemote(poison);
-  component.applyRemote(poison);
-  assert.equal(component.published.length, 1);
-
-  component.rejectedAt = Date.now() - 6000;
-  component.applyRemote(poison);
-  assert.equal(component.published.length, 2);
+  assert.doesNotThrow(() =>
+    component.applyRemote({
+      rev: 9,
+      ledgerKey: 'k',
+      people: [{ id: 'a', name: { toString: 1, valueOf: 2 } }],
+      transactions: [],
+    })
+  );
+  assert.equal(component.state.rev, 5);
+  assert.deepEqual(component.published, []);
 });
 
 test('legacy owed snapshots still apply', () => {
