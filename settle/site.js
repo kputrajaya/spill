@@ -82,7 +82,21 @@
     } catch { }
   };
 
+  // Alpine calls the derived getters many times per render. Cache the view
+  // until a local edit (touch) or a remote state replacement invalidates it.
+  let ledgerViewCache = null;
+
   const ledgerViewFor = (state) => {
+    const cached = ledgerViewCache;
+    if (
+      cached &&
+      cached.state === state &&
+      cached.people === state.people &&
+      cached.transactions === state.transactions
+    ) {
+      return cached.view;
+    }
+
     const ledger = computeLedger(state.people, state.transactions);
     const names = Object.fromEntries(
       state.people.map((person) => [person.id, person.name])
@@ -104,7 +118,7 @@
         balanceBoundariesBefore.add(sortedTransactions[index - 1].id);
       }
     });
-    return {
+    const view = {
       balanceRows: state.people.map((person) => ({
         id: person.id,
         name: person.name,
@@ -122,6 +136,13 @@
       sortedTransactions,
       balanceBoundaryBeforeIds: balanceBoundariesBefore,
     };
+    ledgerViewCache = {
+      state,
+      people: state.people,
+      transactions: state.transactions,
+      view,
+    };
+    return view;
   };
 
   /* ------------------------------------------------------------------ */
@@ -422,6 +443,7 @@
         },
 
         touch() {
+          ledgerViewCache = null;
           this.persistLedger();
           this.publish();
         },
@@ -441,6 +463,7 @@
           if (!next) return;
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
+          ledgerViewCache = null;
           this.state = next;
           this.persistLedger();
           this.receivedRemote = true;

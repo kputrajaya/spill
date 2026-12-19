@@ -1236,6 +1236,8 @@ test('ledger views reflect transaction changes', () => {
     ],
   };
 
+  const firstRows = component.balanceRows;
+  assert.equal(component.balanceRows, firstRows);
   assert.equal(component.transfers.length, 1);
   assert.equal(component.transfers[0].from, 'B');
   assert.equal(component.transfers[0].to, 'A');
@@ -1249,6 +1251,8 @@ test('ledger views reflect transaction changes', () => {
     shares: { a: 100 },
     createdAt: '2021-01-02T00:00:00.000Z',
   });
+  component.touch();
+  assert.notEqual(component.balanceRows, firstRows);
   assert.equal(component.transfers.length, 0);
 });
 
