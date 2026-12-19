@@ -45,30 +45,6 @@
       window.history.replaceState(null, '', url);
     } catch { }
   };
-  // The SDK reads `k` from the URL only. Add it temporarily when needed.
-  const withUrlSyncKey = (key, callback) => {
-    const url = new URL(window.location.href);
-    const existing = url.searchParams.get(SYNC_KEY_PARAM);
-    if (existing) return callback();
-
-    url.searchParams.set(SYNC_KEY_PARAM, key);
-    try {
-      window.history.replaceState(null, '', url);
-    } catch {
-      return callback();
-    }
-
-    try {
-      return callback();
-    } finally {
-      if (existing === null) url.searchParams.delete(SYNC_KEY_PARAM);
-      else url.searchParams.set(SYNC_KEY_PARAM, existing);
-      try {
-        window.history.replaceState(null, '', url);
-      } catch { }
-    }
-  };
-
   // Localhost needs a local PubSub server: the deployed host rejects local
   // origins with a 403. Run `node server.js` in the pubsub project for dev.
   const getSyncHost = () => {
@@ -87,19 +63,15 @@
 
   const createSyncClient = (key, { getData, setData }) => {
     if (!key || typeof PubSub === 'undefined') return null;
-    return withUrlSyncKey(
-      key,
-      () =>
-        new PubSub({
-          host: getSyncHost(),
-          appKey: SYNC_APP_KEY,
-          subKeyParam: SYNC_KEY_PARAM,
-          getData,
-          setData,
-          pubFrequency: PUB_FREQUENCY_MS,
-          subFrequency: SUB_FREQUENCY_MS,
-        })
-    );
+    return new PubSub({
+      host: getSyncHost(),
+      appKey: SYNC_APP_KEY,
+      subKeyParam: SYNC_KEY_PARAM,
+      getData,
+      setData,
+      pubFrequency: PUB_FREQUENCY_MS,
+      subFrequency: SUB_FREQUENCY_MS,
+    });
   };
   const sync = {
     SYNC_KEY_PARAM,

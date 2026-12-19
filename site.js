@@ -23,7 +23,7 @@
     ROUND_STORAGE_KEY,
     toast,
     copyToClipboard,
-    repairStoredJson,
+    clearInvalidStoredJson,
   } = Core;
 
   /* ------------------------------------------------------------------ */
@@ -317,7 +317,7 @@
   if (typeof document === 'undefined') return;
 
   // Must run before Alpine initializes $persist.
-  if (repairStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
+  if (clearInvalidStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
     toast.error('Settings were unreadable and reset.');
   }
 
