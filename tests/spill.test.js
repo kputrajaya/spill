@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const spill = require('../site.js');
+const shared = require('../shared.js');
 const settle = require('../settle/ledger.js');
 const {
   MINOR_UNIT,
@@ -1078,10 +1079,12 @@ const snapshot = (name, ledgerKey = 'k') => ({
 
 const makeComponent = () => {
   const component = factory.call({ $persist: () => ({ as: () => true }) });
+  const persistLedger = component.persistLedger;
   component.syncKey = 'k';
   component.syncReady = true;
   component.published = [];
-  component.persistLedger = () => { };
+  component.persistLedger = () => true;
+  component.realPersistLedger = persistLedger;
   component.publish = function () {
     this.published.push({ name: this.state.people[0]?.name });
   };
@@ -1217,6 +1220,93 @@ test('new roster people are not auto-selected in the equal form', () => {
   component.state.people.push({ id: 'c', name: 'C' });
   assert.equal(component.formEqualRows.filter((row) => row.included).length, 0);
   assert.equal(component.formCanSave, false);
+});
+
+test('failed local save reports failure instead of success', () => {
+  const component = makeComponent();
+  component.state = snapshot('A');
+  component.$refs = {};
+  component.$nextTick = () => { };
+  let publishCount = 0;
+  component.publish = () => { publishCount += 1; };
+  component.persistLedger = component.realPersistLedger;
+
+  const successMessages = [];
+  const errorMessages = [];
+  const originalSuccess = shared.toast.success;
+  const originalError = shared.toast.error;
+  const originalConfirm = global.confirm;
+  const originalStorage = Object.getOwnPropertyDescriptor(global, 'localStorage');
+  let storageFull = true;
+  const store = new Map();
+  shared.toast.success = (message) => successMessages.push(message);
+  shared.toast.error = (message) => errorMessages.push(message);
+  global.confirm = () => true;
+  Object.defineProperty(global, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => {
+        if (storageFull) throw new Error('quota');
+        store.set(key, String(value));
+      },
+      removeItem: (key) => store.delete(key),
+    },
+  });
+  try {
+    component.form = {
+      id: null,
+      name: '',
+      payerId: 'a',
+      amount: '100',
+      mode: 'manual',
+      manual: { a: '0', b: '100' },
+      include: { a: false, b: true },
+      stagedPeople: [],
+      syncPending: false,
+      error: null,
+    };
+    component.saveTransaction();
+
+    component.commitSettlements([
+      {
+        transfer: { fromId: 'b', toId: 'a', from: 'B', to: 'A', amount: 100 },
+        amount: 100,
+      },
+    ]);
+
+    component.peopleBase = component.state.people.map((person) => ({ ...person }));
+    component.peopleDraft = component.state.people.map((person) => ({
+      ...person,
+      name: `${person.name}!`,
+    }));
+    assert.equal(component.applyDraftPeople(), false);
+    assert.equal(component.state.people[0].name, 'A');
+    assert.equal(publishCount, 2);
+
+    component.deleteTransaction(component.state.transactions[0]);
+    assert.equal(publishCount, 3);
+
+    storageFull = false;
+    assert.equal(component.applyDraftPeople(), true);
+    assert.equal(publishCount, 4);
+    const stored = JSON.parse(store.get('spill:settle:ledger:k'));
+    assert.equal(stored.people[0].name, 'A!');
+  } finally {
+    shared.toast.success = originalSuccess;
+    shared.toast.error = originalError;
+    if (originalConfirm === undefined) delete global.confirm;
+    else global.confirm = originalConfirm;
+    if (originalStorage) Object.defineProperty(global, 'localStorage', originalStorage);
+    else delete global.localStorage;
+  }
+
+  assert.equal(component.state.transactions.length, 1);
+  assert.deepEqual(successMessages, []);
+  assert.deepEqual(
+    errorMessages,
+    Array(4).fill('Could not save on this device.')
+  );
 });
 
 test('ledger views reflect transaction changes', () => {

@@ -63,7 +63,7 @@
   if (typeof document === 'undefined') return;
 
   const TRANSACTION_WARNING_THRESHOLD = 300;
-  const SETTINGS_CONFLICT = 'People changed elsewhere. Cancel and reopen.';
+  const PEOPLE_CONFLICT = 'People changed elsewhere. Cancel and reopen.';
 
   // Must run before Alpine initializes $persist.
   if (clearInvalidStoredJson(ROUND_STORAGE_KEY, (value) => typeof value === 'boolean')) {
@@ -155,13 +155,13 @@
         state: createState(),
         roundWhole: this.$persist(true).as(ROUND_STORAGE_KEY),
         form: null,
-        settingsDraft: [],
-        settingsBase: [],
-        settingsError: '',
+        peopleDraft: [],
+        peopleBase: [],
+        peopleError: '',
         peopleAnnouncement: '',
-        settingsLedgers: [],
-        settingsLedgerStates: {},
-        settingsLedgerKey: '',
+        ledgerDraft: [],
+        ledgerDraftStates: {},
+        ledgerDraftKey: '',
         ledgerError: '',
         ledgers: [],
         syncKey: '',
@@ -200,7 +200,7 @@
         ledgerId(key) {
           return shortLedgerId(
             key.toUpperCase(),
-            this.settingsLedgers.map((entry) => entry.key.toUpperCase())
+            this.ledgerDraft.map((entry) => entry.key.toUpperCase())
           );
         },
 
@@ -449,8 +449,9 @@
 
         touch() {
           ledgerViewCache = null;
-          this.persistLedger();
+          const saved = this.persistLedger();
           this.publish();
+          return saved;
         },
 
         // Latest valid snapshot wins.
@@ -790,13 +791,12 @@
           if (existing) {
             const index = this.state.transactions.indexOf(existing);
             this.state.transactions.splice(index, 1, transaction);
-            toast.success('Transaction updated.');
           } else {
             this.state.transactions.push(transaction);
-            toast.success('Transaction saved.');
           }
 
-          this.touch();
+          const saved = this.touch();
+          if (saved) toast.success(existing ? 'Transaction updated.' : 'Transaction saved.');
           this.cancelForm();
         },
 
@@ -890,9 +890,9 @@
           );
           if (index === -1) return;
           this.state.transactions.splice(index, 1);
-          this.touch();
+          const saved = this.touch();
           if (this.form?.id === transaction.id) this.cancelForm();
-          toast.success('Transaction deleted.');
+          if (saved) toast.success('Transaction deleted.');
 
           this.$nextTick(() => {
             const buttons = this.$refs.txnTable?.querySelectorAll('.txn-actions .btn-x');
@@ -921,7 +921,8 @@
           payments.forEach(({ transfer, amount }) => {
             this.recordSettlement(transfer, amount, createdAt);
           });
-          this.touch();
+          const saved = this.touch();
+          if (!saved) return;
 
           if (payments.length === 1) {
             const { transfer } = payments[0];
@@ -968,15 +969,15 @@
           this.commitSettlements(payments);
         },
 
-        /* --------------------------- Settings ------------------------- */
+        /* ----------------------- People & ledgers ---------------------- */
 
         openPeople() {
-          this.settingsBase = this.state.people.map((person) => ({
+          this.peopleBase = this.state.people.map((person) => ({
             id: person.id,
             name: person.name,
           }));
-          this.settingsDraft = this.state.people.map((person) => ({ ...person }));
-          this.settingsError = '';
+          this.peopleDraft = this.state.people.map((person) => ({ ...person }));
+          this.peopleError = '';
           this.peopleAnnouncement = '';
           this.$nextTick(() => {
             const dialog = this.$refs.peopleDialog;
@@ -986,9 +987,9 @@
         },
 
         resetPeopleDraft() {
-          this.settingsBase = [];
-          this.settingsDraft = [];
-          this.settingsError = '';
+          this.peopleBase = [];
+          this.peopleDraft = [];
+          this.peopleError = '';
           this.peopleAnnouncement = '';
         },
 
@@ -1004,12 +1005,12 @@
         },
 
         openLedgers() {
-          this.settingsLedgerStates = {};
-          this.settingsLedgers = this.ledgers.map((ledger) => ({
+          this.ledgerDraftStates = {};
+          this.ledgerDraft = this.ledgers.map((ledger) => ({
             ...ledger,
             count: this.ledgerStateFor(ledger.key)?.transactions.length || 0,
           }));
-          this.settingsLedgerKey = this.syncKey;
+          this.ledgerDraftKey = this.syncKey;
           this.ledgerError = '';
           this.$nextTick(() => {
             this.$refs.ledgerDialog?.showModal();
@@ -1017,9 +1018,9 @@
         },
 
         resetLedgerDraft() {
-          this.settingsLedgers = [];
-          this.settingsLedgerStates = {};
-          this.settingsLedgerKey = '';
+          this.ledgerDraft = [];
+          this.ledgerDraftStates = {};
+          this.ledgerDraftKey = '';
           this.ledgerError = '';
         },
 
@@ -1039,7 +1040,7 @@
         // missing or unreadable.
         ledgerStateFor(key) {
           if (!key) return null;
-          const pending = this.settingsLedgerStates[key];
+          const pending = this.ledgerDraftStates[key];
           if (pending) return pending;
           if (key === this.syncKey) return this.state;
 
@@ -1050,7 +1051,7 @@
         },
 
         addDraftLedger(copyCurrent = false) {
-          if (this.settingsLedgers.length >= MAX_LEDGERS) {
+          if (this.ledgerDraft.length >= MAX_LEDGERS) {
             this.ledgerError = `Limit: ${MAX_LEDGERS} ledgers.`;
             return;
           }
@@ -1059,7 +1060,7 @@
           if (copyCurrent) {
             // Duplicate the selected radio, which may be another stored
             // ledger or a draft added in this dialog, not the open ledger.
-            const source = this.ledgerStateFor(this.settingsLedgerKey);
+            const source = this.ledgerStateFor(this.ledgerDraftKey);
             if (!source) {
               this.ledgerError = 'That ledger could not be read.';
               return;
@@ -1071,20 +1072,20 @@
           }
 
           const key = state.ledgerKey;
-          this.settingsLedgerStates = {
-            ...this.settingsLedgerStates,
+          this.ledgerDraftStates = {
+            ...this.ledgerDraftStates,
             [key]: state,
           };
-          this.settingsLedgers = [
-            ...this.settingsLedgers,
+          this.ledgerDraft = [
+            ...this.ledgerDraft,
             { key, updatedAt: Date.now(), count: state.transactions.length },
           ];
-          this.settingsLedgerKey = key;
+          this.ledgerDraftKey = key;
           this.ledgerError = '';
         },
 
         removeDraftLedger(key) {
-          const ledger = this.settingsLedgers.find((entry) => entry.key === key);
+          const ledger = this.ledgerDraft.find((entry) => entry.key === key);
           if (!ledger) return;
 
           if (
@@ -1095,18 +1096,18 @@
             return;
           }
 
-          const index = this.settingsLedgers.findIndex(
+          const index = this.ledgerDraft.findIndex(
             (entry) => entry.key === key
           );
-          const states = { ...this.settingsLedgerStates };
+          const states = { ...this.ledgerDraftStates };
           delete states[key];
-          this.settingsLedgerStates = states;
-          this.settingsLedgers = this.settingsLedgers.filter(
+          this.ledgerDraftStates = states;
+          this.ledgerDraft = this.ledgerDraft.filter(
             (entry) => entry.key !== key
           );
 
-          if (this.settingsLedgerKey === key) {
-            this.settingsLedgerKey = this.fallbackLedgerKey();
+          if (this.ledgerDraftKey === key) {
+            this.ledgerDraftKey = this.fallbackLedgerKey();
           }
           this.ledgerError = '';
 
@@ -1126,10 +1127,10 @@
         // Prefer the ledger that is still open; otherwise the most recently
         // updated row. Returns '' when the draft is empty.
         fallbackLedgerKey() {
-          if (this.settingsLedgers.some((ledger) => ledger.key === this.syncKey)) {
+          if (this.ledgerDraft.some((ledger) => ledger.key === this.syncKey)) {
             return this.syncKey;
           }
-          const mostRecent = this.settingsLedgers
+          const mostRecent = this.ledgerDraft
             .slice()
             .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
           return mostRecent?.key || '';
@@ -1150,7 +1151,7 @@
         },
 
         finishLedgers() {
-          const deletingCurrent = !this.settingsLedgers.some(
+          const deletingCurrent = !this.ledgerDraft.some(
             (ledger) => ledger.key === this.syncKey
           );
 
@@ -1159,26 +1160,26 @@
           if (!deletingCurrent && !this.persistLedger()) return false;
 
           let saved = true;
-          if (!this.settingsLedgers.length) {
+          if (!this.ledgerDraft.length) {
             const key = makeSyncKey();
             const state = createState();
             state.ledgerKey = key;
             saved = writeLedger(key, state);
-            this.settingsLedgers = [{ key, updatedAt: Date.now() }];
-            this.settingsLedgerKey = key;
+            this.ledgerDraft = [{ key, updatedAt: Date.now() }];
+            this.ledgerDraftKey = key;
           }
 
-          const finalKeys = new Set(this.settingsLedgers.map((ledger) => ledger.key));
+          const finalKeys = new Set(this.ledgerDraft.map((ledger) => ledger.key));
           this.ledgers
             .filter((ledger) => !finalKeys.has(ledger.key))
             .forEach((ledger) => {
               removeStorageValue(ledgerStorageKey(ledger.key));
             });
 
-          this.settingsLedgers.forEach((ledger) => {
+          this.ledgerDraft.forEach((ledger) => {
             if (this.ledgers.some((entry) => entry.key === ledger.key)) return;
             const state =
-              this.settingsLedgerStates[ledger.key] ||
+              this.ledgerDraftStates[ledger.key] ||
               (() => {
                 const fresh = createState();
                 fresh.ledgerKey = ledger.key;
@@ -1187,18 +1188,18 @@
             if (!writeLedger(ledger.key, state)) saved = false;
           });
 
-          let target = this.settingsLedgerKey;
-          if (!this.settingsLedgers.some((ledger) => ledger.key === target)) {
+          let target = this.ledgerDraftKey;
+          if (!this.ledgerDraft.some((ledger) => ledger.key === target)) {
             target = this.fallbackLedgerKey();
-            this.settingsLedgerKey = target;
+            this.ledgerDraftKey = target;
           }
 
-          const keptActive = this.settingsLedgers.find(
+          const keptActive = this.ledgerDraft.find(
             (ledger) => ledger.key === this.syncKey
           );
           if (keptActive && !deletingCurrent) keptActive.updatedAt = Date.now();
 
-          this.ledgers = this.settingsLedgers.map(({ key, updatedAt }) => ({
+          this.ledgers = this.ledgerDraft.map(({ key, updatedAt }) => ({
             key,
             updatedAt,
           }));
@@ -1228,30 +1229,30 @@
         },
 
         applyDraftPeople() {
-          if (!sameRoster(this.state.people, this.settingsBase)) {
-            this.settingsError = SETTINGS_CONFLICT;
+          if (!sameRoster(this.state.people, this.peopleBase)) {
+            this.peopleError = PEOPLE_CONFLICT;
             return false;
           }
 
-          const names = this.settingsDraft.map((person) => cleanPersonName(person.name));
+          const names = this.peopleDraft.map((person) => cleanPersonName(person.name));
           if (names.some((name) => !name)) {
-            this.settingsError = 'Every person needs a name.';
+            this.peopleError = 'Every person needs a name.';
             return false;
           }
           if (new Set(names.map(nameKey)).size !== names.length) {
-            this.settingsError = 'Names must be unique.';
+            this.peopleError = 'Names must be unique.';
             return false;
           }
 
           // A remote transaction can reference a person the draft removes even
           // when the roster itself did not change.
           const removed = this.state.people.filter(
-            (person) => !this.settingsDraft.some((entry) => entry.id === person.id)
+            (person) => !this.peopleDraft.some((entry) => entry.id === person.id)
           );
           for (const person of removed) {
             const usedBy = this.transactionUsage(person.id);
             if (usedBy) {
-              this.settingsError = this.usedMessage(person, usedBy);
+              this.peopleError = this.usedMessage(person, usedBy);
               return false;
             }
           }
@@ -1260,14 +1261,21 @@
             this.state.people.length !== names.length ||
             this.state.people.some(
               (person, index) =>
-                person.id !== this.settingsDraft[index].id || person.name !== names[index]
+                person.id !== this.peopleDraft[index].id || person.name !== names[index]
             );
 
           if (changed) {
-            this.state.people = this.settingsDraft.map((person, index) => ({
+            const previousPeople = this.state.people;
+            this.state.people = this.peopleDraft.map((person, index) => ({
               id: person.id,
               name: names[index],
             }));
+            ledgerViewCache = null;
+            if (!this.persistLedger()) {
+              this.state.people = previousPeople;
+              return false;
+            }
+            this.publish();
 
             if (this.form) {
               this.formPayerOptions.forEach((person) => {
@@ -1275,25 +1283,23 @@
                 if (!(person.id in this.form.include)) this.form.include[person.id] = false;
               });
             }
-
-            this.touch();
           }
 
-          this.settingsError = '';
+          this.peopleError = '';
           return true;
         },
 
         addDraftPerson() {
-          if (this.settingsDraft.length >= MAX_PEOPLE) {
-            this.settingsError = `Limit: ${MAX_PEOPLE} people.`;
+          if (this.peopleDraft.length >= MAX_PEOPLE) {
+            this.peopleError = `Limit: ${MAX_PEOPLE} people.`;
             return;
           }
 
-          this.settingsDraft.push({
-            id: newPersonId(this.settingsDraft.map((person) => person.id)),
+          this.peopleDraft.push({
+            id: newPersonId(this.peopleDraft.map((person) => person.id)),
             name: '',
           });
-          this.settingsError = '';
+          this.peopleError = '';
           this.$nextTick(() => {
             const inputs = this.$refs.peopleDialog?.querySelectorAll(
               'input[aria-label="Person name"]'
@@ -1311,22 +1317,22 @@
             return;
           }
 
-          if (index === this.settingsDraft.length - 1) {
-            this.settingsDraft = this.settingsDraft.filter((entry) => entry.id !== person.id);
+          if (index === this.peopleDraft.length - 1) {
+            this.peopleDraft = this.peopleDraft.filter((entry) => entry.id !== person.id);
           }
-          this.settingsError = '';
+          this.peopleError = '';
           this.$refs.peopleSaveBtn?.focus();
         },
 
         movePerson(index, delta, direction) {
           const next = index + delta;
-          if (next < 0 || next >= this.settingsDraft.length) return;
+          if (next < 0 || next >= this.peopleDraft.length) return;
 
-          const [person] = this.settingsDraft.splice(index, 1);
-          this.settingsDraft.splice(next, 0, person);
-          this.settingsError = '';
+          const [person] = this.peopleDraft.splice(index, 1);
+          this.peopleDraft.splice(next, 0, person);
+          this.peopleError = '';
           const label = person.name.trim() || 'Person';
-          this.peopleAnnouncement = `${label} moved to position ${next + 1} of ${this.settingsDraft.length}.`;
+          this.peopleAnnouncement = `${label} moved to position ${next + 1} of ${this.peopleDraft.length}.`;
 
           this.$nextTick(() => {
             const buttons = Array.from(
@@ -1345,17 +1351,17 @@
         removeDraftPerson(person) {
           const usedBy = this.transactionUsage(person.id);
           if (usedBy) {
-            this.settingsError = this.usedMessage(person, usedBy);
+            this.peopleError = this.usedMessage(person, usedBy);
             return;
           }
 
-          const index = this.settingsDraft.findIndex(
+          const index = this.peopleDraft.findIndex(
             (entry) => entry.id === person.id
           );
-          this.settingsDraft = this.settingsDraft.filter(
+          this.peopleDraft = this.peopleDraft.filter(
             (entry) => entry.id !== person.id
           );
-          this.settingsError = '';
+          this.peopleError = '';
 
           this.$nextTick(() => {
             const inputs = this.$refs.peopleDialog?.querySelectorAll(
