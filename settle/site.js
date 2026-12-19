@@ -46,8 +46,6 @@
     readHandoff,
     normalizeState,
     createState,
-    compareStates,
-    bumpRev,
     loadIndex,
     loadLedger,
     writeLedger,
@@ -84,22 +82,7 @@
     } catch { }
   };
 
-  // Alpine evaluates every x-for binding separately, so balances and transfers
-  // are read many times per render. Compute once per committed revision.
-  let ledgerViewCache = null;
-
   const ledgerViewFor = (state) => {
-    const cached = ledgerViewCache;
-    if (
-      cached &&
-      cached.state === state &&
-      cached.rev === state.rev &&
-      cached.people === state.people &&
-      cached.transactions === state.transactions
-    ) {
-      return cached.view;
-    }
-
     const ledger = computeLedger(state.people, state.transactions);
     const names = Object.fromEntries(
       state.people.map((person) => [person.id, person.name])
@@ -121,7 +104,7 @@
         balanceBoundariesBefore.add(sortedTransactions[index - 1].id);
       }
     });
-    const view = {
+    return {
       balanceRows: state.people.map((person) => ({
         id: person.id,
         name: person.name,
@@ -139,15 +122,6 @@
       sortedTransactions,
       balanceBoundaryBeforeIds: balanceBoundariesBefore,
     };
-
-    ledgerViewCache = {
-      state,
-      rev: state.rev,
-      people: state.people,
-      transactions: state.transactions,
-      view,
-    };
-    return view;
   };
 
   /* ------------------------------------------------------------------ */
@@ -173,7 +147,6 @@
         syncReady: false,
         syncReadyTimer: null,
         receivedRemote: false,
-        lastPublishedRev: 0,
 
         /* ---------------------------- State --------------------------- */
 
@@ -370,8 +343,6 @@
           setUrlKey(key);
 
           this.state = loadLedger(key);
-          this.lastPublishedRev = this.state.rev;
-          this.$watch('state', () => this.persistLedger());
           this.persistLedger();
 
           if (blocked) {
@@ -440,24 +411,22 @@
 
           this.applyHandoff();
 
-          // Empty channel (or no sync key): push real local data. A fresh
-          // ledger has rev 0 and is not published until it is edited.
-          if (!this.receivedRemote && this.state.rev > 0) this.publish();
+          // Empty channel: push local data if this ledger already has content.
+          const hasData = this.state.people.length > 0 || this.state.transactions.length > 0;
+          if (!this.receivedRemote && hasData) this.publish();
         },
 
         publish() {
           if (!this.syncReady || !pubsub) return;
-          if (this.state.rev <= 0) return;
-          this.lastPublishedRev = this.state.rev;
           pubsub.pub();
         },
 
         touch() {
-          this.state.rev = bumpRev(this.state);
+          this.persistLedger();
           this.publish();
         },
 
-        // Whole-state last-write-wins: higher rev, then exact snapshot content.
+        // Latest valid snapshot wins.
         applyRemote(data) {
           if (!data || typeof data !== 'object') return;
           if (
@@ -472,38 +441,10 @@
           if (!next) return;
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
+          this.state = next;
+          this.persistLedger();
           this.receivedRemote = true;
-
-          const order = compareStates(next, this.state);
-          const sameRev = next.rev === this.state.rev;
-          const adopt = order > 0;
-
-          if (adopt) {
-            // A lost equal-revision conflict discards a committed local edit,
-            // so it warns even though that edit was already published.
-            const dirty = sameRev || this.state.rev > this.lastPublishedRev;
-            // Equal-revision conflicts need a new revision so every client
-            // converges on the canonical winner.
-            const adopted = sameRev ? { ...next, rev: bumpRev(next) } : next;
-            this.state = adopted;
-            this.lastPublishedRev = adopted.rev;
-            this.persistLedger();
-            if (dirty) {
-              toast.error('A newer ledger replaced your edit.');
-            }
-            this.markSyncReady();
-            if (sameRev) this.publish();
-            return;
-          }
-
           this.markSyncReady();
-          if (order < 0) {
-            if (sameRev) {
-              this.state.rev = bumpRev(this.state);
-              this.persistLedger();
-            }
-            this.publish();
-          }
         },
 
         async copySyncLink(key = this.syncKey) {
