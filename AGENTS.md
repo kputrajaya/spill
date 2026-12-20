@@ -103,7 +103,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Ledger changes in the Ledgers dialog are a draft: `Add new` and `Duplicate selected` append a row. Duplicate clones the selected ledger's people and transactions into the new key; the source stays untouched, so the two ledgers branch from that point. `×` removes a row, and the selected radio opens on `Save`. Deletions remove local buckets and index entries on `Save`; the shared copy remains on the sync server until its cache TTL expires. The People dialog holds the roster draft independently.
 - Legacy single-ledger storage keys (`spill:settle`, `spill:settle:syncKey`) are ignored; migrations were removed.
 - New ledgers start with no people; add them in the People dialog. At least two people are needed before transactions can be added.
-- Derived: `balanceRows`, `transfers`, `sortedTransactions`, form preview and validation getters.
+- Derived: `balanceRows`, `transfers`, `sortedTransactions`, form preview and validation getters. These read a `settleViewCache` keyed on the identities of `state`, `people`, and `transactions`, so committed edits must go through `setPeople()`/`setTransactions()` (copy-on-write) instead of `push`/`splice`; in-place edits keep the array identity and leave both the cache and Alpine showing the old rows.
 - Root `spill:bills` is not read, written, or migrated.
 
 ## Architecture Decisions
@@ -178,7 +178,7 @@ Each settle ledger is persisted under `spill:settle:ledger:<key>`. The index und
 - Treat transaction IDs and participant IDs as stable. Rename display names only; never key stored transactions by name. New participant IDs are `p_` plus four base36 chars, collision-checked against the saved, staged, and draft roster; transaction IDs stay longer because there is no transaction cap.
 - Keep ledger storage keyed by the full sync key in `spill:settle:ledger:<key>`. Never store more than one ledger in a bucket or use the active key as the only copy. Enforce the 10-ledger cap on `Add new` / `Duplicate selected` and unknown joins.
 - Show only the first 6 chars in the UI. Use the full key for storage, URLs, and PubSub; extend the display prefix only on collision.
-- Keep cheap derivations as getters and expensive values (`bill`) cached; do not reintroduce parallel mutable state.
+- Keep cheap derivations as getters and expensive values (`bill`) cached; do not reintroduce parallel mutable state. Keep the settle view cache keyed on array identity and never add a revision counter: committed edits replace the arrays.
 - Treat receipt OCR output as untrusted: validate the response before using it and never expose `OPENAI_API_KEY` to the browser.
 - Do not treat `Origin`/`Referer` checks as authentication. Rate limiting belongs in Vercel WAF or another server-side control.
 - Do not commit secrets, uploaded receipt data, `.vercel` contents, or local environment files.
