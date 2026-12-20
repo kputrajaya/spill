@@ -82,12 +82,14 @@
     } catch { }
   };
 
-  // Alpine calls the derived getters many times per render. Cache the view
-  // until a local edit (touch) or a remote state replacement invalidates it.
-  let ledgerViewCache = null;
+  // Alpine calls the derived getters many times per render. Cache the view and
+  // key it on the identities of `state`, `people`, and `transactions`. Committed
+  // edits therefore replace those arrays instead of mutating them in place, so
+  // the cache misses and Alpine sees a tracked property change.
+  let settleViewCache = null;
 
-  const ledgerViewFor = (state) => {
-    const cached = ledgerViewCache;
+  const buildSettleView = (state) => {
+    const cached = settleViewCache;
     if (
       cached &&
       cached.state === state &&
@@ -136,7 +138,7 @@
       sortedTransactions,
       balanceBoundaryBeforeIds: balanceBoundariesBefore,
     };
-    ledgerViewCache = {
+    settleViewCache = {
       state,
       people: state.people,
       transactions: state.transactions,
@@ -172,19 +174,19 @@
         /* ---------------------------- State --------------------------- */
 
         get balanceRows() {
-          return ledgerViewFor(this.state).balanceRows;
+          return buildSettleView(this.state).balanceRows;
         },
 
         get transfers() {
-          return ledgerViewFor(this.state).transfers;
+          return buildSettleView(this.state).transfers;
         },
 
         get balanceBoundariesBefore() {
-          return ledgerViewFor(this.state).balanceBoundaryBeforeIds;
+          return buildSettleView(this.state).balanceBoundaryBeforeIds;
         },
 
         get sortedTransactions() {
-          return ledgerViewFor(this.state).sortedTransactions;
+          return buildSettleView(this.state).sortedTransactions;
         },
 
         get transactionWarning() {
@@ -448,10 +450,23 @@
         },
 
         touch() {
-          ledgerViewCache = null;
+          settleViewCache = null;
           const saved = this.persistLedger();
           this.publish();
           return saved;
+        },
+
+        // Copy-on-write for the roster. Mutating in place keeps the array
+        // identity, which leaves the cached view (and Alpine) stale.
+        setPeople(people) {
+          this.state.people = people;
+          settleViewCache = null;
+        },
+
+        // Copy-on-write for the transaction list, for the same reason.
+        setTransactions(transactions) {
+          this.state.transactions = transactions;
+          settleViewCache = null;
         },
 
         // Latest valid snapshot wins.
@@ -469,7 +484,7 @@
           if (!next) return;
           if (next.ledgerKey && next.ledgerKey !== this.syncKey) return;
           if (this.syncKey) next.ledgerKey = this.syncKey;
-          ledgerViewCache = null;
+          settleViewCache = null;
           this.state = next;
           this.persistLedger();
           this.receivedRemote = true;
@@ -728,7 +743,7 @@
               return;
             }
             if (!this.state.people.some((entry) => entry.id === person.id)) {
-              this.state.people.push(person);
+              this.setPeople([...this.state.people, person]);
             }
           });
 
@@ -788,12 +803,13 @@
 
           this.commitStagedPeople(form, transaction);
 
-          if (existing) {
-            const index = this.state.transactions.indexOf(existing);
-            this.state.transactions.splice(index, 1, transaction);
-          } else {
-            this.state.transactions.push(transaction);
-          }
+          this.setTransactions(
+            existing
+              ? this.state.transactions.map((entry) =>
+                  entry.id === existing.id ? transaction : entry
+                )
+              : [...this.state.transactions, transaction]
+          );
 
           const saved = this.touch();
           if (saved) toast.success(existing ? 'Transaction updated.' : 'Transaction saved.');
@@ -889,7 +905,9 @@
             (entry) => entry.id === transaction.id
           );
           if (index === -1) return;
-          this.state.transactions.splice(index, 1);
+          this.setTransactions(
+            this.state.transactions.filter((entry) => entry.id !== transaction.id)
+          );
           const saved = this.touch();
           if (this.form?.id === transaction.id) this.cancelForm();
           if (saved) toast.success('Transaction deleted.');
@@ -905,15 +923,18 @@
         },
 
         recordSettlement(transfer, amount, createdAt) {
-          this.state.transactions.push({
-            id: newId('t'),
-            name: '(Settlement)',
-            payerId: transfer.fromId,
-            amount,
-            mode: 'manual',
-            shares: { [transfer.toId]: amount },
-            createdAt,
-          });
+          this.setTransactions([
+            ...this.state.transactions,
+            {
+              id: newId('t'),
+              name: '(Settlement)',
+              payerId: transfer.fromId,
+              amount,
+              mode: 'manual',
+              shares: { [transfer.toId]: amount },
+              createdAt,
+            },
+          ]);
         },
 
         commitSettlements(payments) {
@@ -1266,13 +1287,14 @@
 
           if (changed) {
             const previousPeople = this.state.people;
-            this.state.people = this.peopleDraft.map((person, index) => ({
-              id: person.id,
-              name: names[index],
-            }));
-            ledgerViewCache = null;
+            this.setPeople(
+              this.peopleDraft.map((person, index) => ({
+                id: person.id,
+                name: names[index],
+              }))
+            );
             if (!this.persistLedger()) {
-              this.state.people = previousPeople;
+              this.setPeople(previousPeople);
               return false;
             }
             this.publish();

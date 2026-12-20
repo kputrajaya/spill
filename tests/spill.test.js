@@ -1346,6 +1346,60 @@ test('ledger views reflect transaction changes', () => {
   assert.equal(component.transfers.length, 0);
 });
 
+// Alpine only re-renders an effect when a reactive value it read changed.
+// Mutating an array in place keeps its identity, so a committed edit that only
+// pushes would leave the settlement row and the new (Settlement) row invisible.
+// Replace the array instead and the cached view misses.
+test('committed edits replace ledger arrays instead of mutating them', () => {
+  const component = makeComponent();
+  component.state = {
+    ...snapshot('A'),
+    transactions: [
+      {
+        id: 't1',
+        name: 'Bill',
+        payerId: 'a',
+        amount: 100,
+        mode: 'manual',
+        shares: { b: 100 },
+        createdAt: '2021-01-01T00:00:00.000Z',
+      },
+    ],
+  };
+
+  const transactions = component.state.transactions;
+  const rows = component.balanceRows;
+  const transfers = component.transfers;
+  const sorted = component.sortedTransactions;
+  assert.equal(component.balanceRows, rows);
+  assert.equal(component.transfers, transfers);
+  assert.equal(component.sortedTransactions, sorted);
+
+  component.setTransactions([
+    ...transactions,
+    {
+      id: 't2',
+      name: '(Settlement)',
+      payerId: 'b',
+      amount: 100,
+      mode: 'manual',
+      shares: { a: 100 },
+      createdAt: '2021-01-02T00:00:00.000Z',
+    },
+  ]);
+  component.touch();
+
+  assert.notEqual(component.state.transactions, transactions);
+  assert.notEqual(component.balanceRows, rows);
+  assert.notEqual(component.transfers, transfers);
+  assert.notEqual(component.sortedTransactions, sorted);
+  assert.deepEqual(
+    component.sortedTransactions.map((entry) => entry.name),
+    ['(Settlement)', 'Bill']
+  );
+  assert.equal(component.transfers.length, 0);
+});
+
 test('transactions render newest first', () => {
   const component = makeComponent();
   component.state = {
