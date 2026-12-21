@@ -256,6 +256,12 @@
   z-index: 4;
 }
 
+/* The newest timestamp group clears the ledger: draw the period divider as
+   the sticky header's bottom border, since there is no row above it. */
+.tbl-transactions.txn-period-top thead th {
+  border-bottom-color: var(--accent-bg);
+}
+
 /* Button-only action columns take their content width, never extra. */
 .tbl-settle th:last-child,
 .tbl-settle td:last-child {

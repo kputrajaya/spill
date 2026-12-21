@@ -137,6 +137,9 @@
       ),
       sortedTransactions,
       balanceBoundaryBeforeIds: balanceBoundariesBefore,
+      balanceBoundaryAtTop:
+        sortedTransactions.length > 0 &&
+        balanceBoundaries.has(sortedTransactions[0].id),
     };
     settleViewCache = {
       state,
@@ -183,6 +186,10 @@
 
         get balanceBoundariesBefore() {
           return buildSettleView(this.state).balanceBoundaryBeforeIds;
+        },
+
+        get balanceBoundaryAtTop() {
+          return buildSettleView(this.state).balanceBoundaryAtTop;
         },
 
         get sortedTransactions() {
