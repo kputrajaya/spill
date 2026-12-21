@@ -270,6 +270,11 @@
   overflow-y: auto;
 }
 
+/* Lock the page behind a modal dialog; the dialog keeps its own scroll. */
+html:has(dialog[open]) {
+  overflow-y: hidden;
+}
+
 /* ------------------------------------------------------------------ */
 /* People and ledger dialogs                                          */
 /* ------------------------------------------------------------------ */
