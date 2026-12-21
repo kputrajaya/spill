@@ -55,13 +55,6 @@
   outline-offset: 2px;
 }
 
-.txn-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.25rem;
-}
-
 .txn-date {
   display: block;
   margin-top: 0.1rem;
@@ -265,9 +258,7 @@
 
 /* Button-only action columns take their content width, never extra. */
 .tbl-settle th:last-child,
-.tbl-settle td:last-child,
-.tbl-transactions th:last-child,
-.tbl-transactions td:last-child {
+.tbl-settle td:last-child {
   width: 1%;
   white-space: nowrap;
 }
@@ -339,6 +330,18 @@
   margin-right: -1.05rem;
   padding: 0.85rem 1.05rem 0;
   border-top: 1px solid var(--line);
+}
+
+.dialog-actions .btn-danger {
+  margin-right: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--warn-ink);
+}
+.dialog-actions .btn-danger:hover,
+.dialog-actions .btn-danger:focus {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
 }
 
 .dialog-list {

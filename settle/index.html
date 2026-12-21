@@ -181,7 +181,6 @@
               <template x-for="person in state.people" :key="person.id">
                 <th scope="col" class="t-person" x-text="person.name"></th>
               </template>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -208,14 +207,6 @@
                     </div>
                   </td>
                 </template>
-                <td>
-                  <div class="txn-actions">
-                    <button type="button" class="btn-x" title="Delete this transaction"
-                      aria-label="Delete this transaction" @click.stop="deleteTransaction(transaction)">
-                      &times;
-                    </button>
-                  </div>
-                </td>
               </tr>
             </template>
           </tbody>
@@ -427,6 +418,8 @@
         <p class="help help-warn form-error" x-show="formErrorMessage" x-text="formErrorMessage" role="alert"></p>
 
         <div class="dialog-actions">
+          <button class="btn btn-danger" type="button" x-show="form.id"
+            @click="deleteFormTransaction()">Delete</button>
           <button class="btn btn-quiet" type="button" @click="cancelForm()">Cancel</button>
           <button class="btn btn-accent" type="button" :disabled="!formCanSave" @click="saveTransaction()"
             x-text="form.syncPending ? 'Syncing...' : 'Save'"></button>

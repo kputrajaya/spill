@@ -896,6 +896,13 @@
           });
         },
 
+        deleteFormTransaction() {
+          const transaction = this.state.transactions.find(
+            (entry) => entry.id === this.form?.id
+          );
+          if (transaction) this.deleteTransaction(transaction);
+        },
+
         deleteTransaction(transaction) {
           if (!confirm(`Delete "${transaction.name}"?`)) return;
           const rowIndex = this.sortedTransactions.findIndex(
@@ -913,7 +920,7 @@
           if (saved) toast.success('Transaction deleted.');
 
           this.$nextTick(() => {
-            const buttons = this.$refs.txnTable?.querySelectorAll('.txn-actions .btn-x');
+            const buttons = this.$refs.txnTable?.querySelectorAll('.txn-open');
             if (buttons?.length) {
               buttons[Math.min(Math.max(rowIndex, 0), buttons.length - 1)]?.focus();
             } else {
