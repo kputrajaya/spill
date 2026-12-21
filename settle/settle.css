@@ -332,16 +332,27 @@
   border-top: 1px solid var(--line);
 }
 
-.dialog-actions .btn-danger {
+.dialog-actions .btn-inline-danger {
+  --bs-btn-bg: transparent;
+  --bs-btn-hover-bg: transparent;
+  --bs-btn-active-bg: transparent;
+  --bs-btn-border-color: transparent;
+  --bs-btn-hover-border-color: transparent;
+  --bs-btn-active-border-color: transparent;
+  --bs-btn-focus-shadow-rgb: transparent;
   margin-right: auto;
-  border-color: transparent;
+  border: 0;
   background: transparent;
   color: var(--warn-ink);
 }
-.dialog-actions .btn-danger:hover,
-.dialog-actions .btn-danger:focus {
-  background: var(--warn-bg);
+.dialog-actions .btn-inline-danger:hover,
+.dialog-actions .btn-inline-danger:focus,
+.dialog-actions .btn-inline-danger:active {
+  border: 0;
+  background: transparent;
   color: var(--warn-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .dialog-list {

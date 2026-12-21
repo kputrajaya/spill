@@ -218,7 +218,7 @@
 
     <!-- People -->
     <dialog class="settle-dialog" x-ref="peopleDialog" aria-label="People" tabindex="-1"
-      @pointerdown.self="$event.button === 0 && cancelPeople()" @cancel.prevent="cancelPeople()">
+      @click.self="$event.button === 0 && cancelPeople()" @cancel.prevent="cancelPeople()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title">People</span>
@@ -269,7 +269,7 @@
 
     <!-- Ledgers -->
     <dialog class="settle-dialog" x-ref="ledgerDialog" aria-label="Ledgers"
-      @pointerdown.self="$event.button === 0 && cancelLedgers()" @cancel.prevent="cancelLedgers()">
+      @click.self="$event.button === 0 && cancelLedgers()" @cancel.prevent="cancelLedgers()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title">Ledgers</span>
@@ -320,7 +320,7 @@
   <!-- Add / edit form -->
   <template x-if="form">
     <dialog class="settle-dialog txn-dialog" x-ref="txnDialog" tabindex="-1" aria-labelledby="txnDialogTitle"
-      @pointerdown.self="$event.button === 0 && cancelForm()" @cancel.prevent="cancelForm()">
+      @click.self="$event.button === 0 && cancelForm()" @cancel.prevent="cancelForm()">
       <div class="dialog-body">
         <div class="section-head">
           <span class="section-title" id="txnDialogTitle" tabindex="-1"
@@ -418,7 +418,7 @@
         <p class="help help-warn form-error" x-show="formErrorMessage" x-text="formErrorMessage" role="alert"></p>
 
         <div class="dialog-actions">
-          <button class="btn btn-danger" type="button" x-show="form.id"
+          <button class="btn btn-inline-danger" type="button" x-show="form.id"
             @click="deleteFormTransaction()">Delete</button>
           <button class="btn btn-quiet" type="button" @click="cancelForm()">Cancel</button>
           <button class="btn btn-accent" type="button" :disabled="!formCanSave" @click="saveTransaction()"
